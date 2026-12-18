@@ -4,7 +4,9 @@ import React, { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Accessibility,
+  Box,
   Flame,
+  Map as MapIcon,
   Radar,
   ShieldAlert,
   ThermometerSnowflake,
@@ -84,6 +86,7 @@ export function FloorMap({
   movedGuests,
   isPreviewMode,
 }: FloorMapProps) {
+  const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
   const [thermalView, setThermalView] = useState(false);
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -194,6 +197,34 @@ export function FloorMap({
       {/* Map Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/60 px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
+          {/* 2D / 3D View Toggle */}
+          <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
+            <button
+              type="button"
+              onClick={() => setViewMode("2d")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                viewMode === "2d"
+                  ? "bg-amber-500 text-stone-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                  : "text-stone-300 hover:text-stone-100"
+              }`}
+            >
+              <MapIcon className="h-3.5 w-3.5" />
+              2D View
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("3d")}
+              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
+                viewMode === "3d"
+                  ? "bg-amber-500 text-stone-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                  : "text-stone-300 hover:text-stone-100"
+              }`}
+            >
+              <Box className="h-3.5 w-3.5" />
+              3D View
+            </button>
+          </div>
+
           <button
             type="button"
             onClick={() => setThermalView((v) => !v)}
@@ -246,27 +277,29 @@ export function FloorMap({
         </div>
       </div>
 
-      {/* SVG Canvas */}
+      {/* 3D Walkthrough or 2D SVG Canvas */}
       <div className="relative w-full bg-[#070a12] p-2 sm:p-3">
-        <div className="h-[620px] max-h-[73vh] w-full overflow-hidden rounded-xl border border-stone-800/70">
-          <ThreeFloorMap
-            tables={tables}
-            guests={guests}
-            venue={venue}
-            movedGuests={movedGuests}
-            isPreviewMode={isPreviewMode}
-            thermalView={thermalView}
-            uncleRadar={uncleRadar}
-            selectedTableId={selectedTableId}
-            onSelectTable={setSelectedTableId}
-          />
-        </div>
-        <svg
-          viewBox="0 0 1000 700"
-          className="hidden"
-          role="img"
-          aria-label="Baithak 44-Table Winter Banquet Floor Map"
-        >
+        {viewMode === "3d" ? (
+          <div className="h-[620px] max-h-[73vh] w-full overflow-hidden rounded-xl border border-stone-800/70">
+            <ThreeFloorMap
+              tables={tables}
+              guests={guests}
+              venue={venue}
+              movedGuests={movedGuests}
+              isPreviewMode={isPreviewMode}
+              thermalView={thermalView}
+              uncleRadar={uncleRadar}
+              selectedTableId={selectedTableId}
+              onSelectTable={setSelectedTableId}
+            />
+          </div>
+        ) : (
+          <svg
+            viewBox="0 0 1000 700"
+            className="w-full h-auto block select-none"
+            role="img"
+            aria-label="Baithak 44-Table Winter Banquet Floor Map"
+          >
           <defs>
             <pattern
               id="hallDotGrid"
@@ -648,7 +681,8 @@ export function FloorMap({
               </motion.circle>
             );
           })}
-        </svg>
+          </svg>
+        )}
 
         {/* Bottom hint */}
         {!selectedTable && (

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Loader2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, X } from "lucide-react";
 import { CopilotSidebar } from "@/components/CopilotSidebar";
 import { FloorMap } from "@/components/FloorMap";
 import { ManualFallbackModal } from "@/components/ManualFallbackModal";
@@ -20,10 +20,20 @@ import type {
   ActivityStage,
   EventState,
   InfeasibleDetails,
+  Metrics,
+  MovedGuest,
   OverrideOptions,
   SolveResponse,
   StructuredDelta,
 } from "@/types/seating";
+
+interface AppliedChangeSummary {
+  version: number;
+  explanation: string;
+  solveTimeMs: number;
+  movedGuests: MovedGuest[];
+  metrics: Metrics | null;
+}
 
 interface PendingInfeasible {
   explanation: string;
@@ -42,6 +52,8 @@ export default function BaithakDashboardPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [appliedSummary, setAppliedSummary] =
+    useState<AppliedChangeSummary | null>(null);
 
   const loadInitial = useCallback(async (forceReset = false) => {
     setIsLoading(true);
@@ -179,14 +191,22 @@ export default function BaithakDashboardPage() {
       eventState.tables,
       pendingOverrides
     );
+    const nextVersion = eventState.version + 1;
     const nextState: EventState = {
       ...eventState,
-      version: eventState.version + 1,
+      version: nextVersion,
       tables: nextTables,
       guests: proposal.updated_guests,
     };
     setEventState(nextState);
     saveEventState(nextState);
+    setAppliedSummary({
+      version: nextVersion,
+      explanation: proposal.explanation,
+      solveTimeMs: proposal.solve_time_ms,
+      movedGuests: proposal.moved_guests,
+      metrics: proposal.metrics,
+    });
     setProposal(null);
     setPendingOverrides(null);
     setInfeasible(null);
@@ -307,6 +327,91 @@ export default function BaithakDashboardPage() {
         onClose={() => setIsManualModalOpen(false)}
         onSubmitDelta={handleManualDeltaSubmit}
       />
+
+      {/* Solution Applied Pop-up Explaining What Changed */}
+      {appliedSummary && (
+        <div className="fixed bottom-5 right-5 z-50 w-[420px] max-w-[calc(100vw-2.5rem)] rounded-2xl border border-emerald-400/45 bg-[#0b111e]/95 p-4 shadow-[0_24px_60px_rgba(0,0,0,0.8)] backdrop-blur-xl">
+          <div className="flex items-start justify-between gap-2 border-b border-stone-800 pb-2.5">
+            <div className="flex items-center gap-2">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+                <CheckCircle2 className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-semibold text-emerald-200">
+                  Solution Applied (Plan v{appliedSummary.version})
+                </h3>
+                <p className="text-[10.5px] text-stone-400">
+                  Verified &amp; saved in {appliedSummary.solveTimeMs} ms
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setAppliedSummary(null)}
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 cursor-pointer"
+              aria-label="Dismiss changes popup"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+
+          <p className="mt-2.5 text-xs leading-relaxed text-stone-200">
+            {appliedSummary.explanation}
+          </p>
+
+          {appliedSummary.metrics && (
+            <div className="mt-2.5 flex flex-wrap gap-1.5 text-[10.5px]">
+              <span className="rounded-md bg-amber-500/15 border border-amber-400/30 px-2 py-0.5 font-mono text-amber-200">
+                Happiness: {appliedSummary.metrics.happiness_score}%
+              </span>
+              <span className="rounded-md bg-emerald-500/15 border border-emerald-400/30 px-2 py-0.5 font-mono text-emerald-200">
+                Stability: {appliedSummary.metrics.stability_percent.toFixed(1)}%
+              </span>
+              <span className="rounded-md bg-stone-800/90 border border-stone-700 px-2 py-0.5 font-mono text-stone-200">
+                Changes: {appliedSummary.movedGuests.length}
+              </span>
+            </div>
+          )}
+
+          <div className="mt-3">
+            <div className="text-[10px] font-semibold uppercase tracking-widest text-stone-400 mb-1.5">
+              What Changed ({appliedSummary.movedGuests.length})
+            </div>
+            {appliedSummary.movedGuests.length === 0 ? (
+              <div className="rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-2 text-xs text-stone-400">
+                All existing guests stayed at their original tables.
+              </div>
+            ) : (
+              <div className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
+                {appliedSummary.movedGuests.map((m) => (
+                  <div
+                    key={`${m.guest_id}-${m.to_table_id}`}
+                    className="rounded-xl border border-stone-800/90 bg-stone-950/85 px-2.5 py-2 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-medium text-stone-100 truncate">
+                        {m.name}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[11px] shrink-0">
+                        <span className="text-stone-400">
+                          {m.from_table_id ?? "New"}
+                        </span>
+                        <ArrowRight className="h-3 w-3 text-emerald-400" />
+                        <span className="font-semibold text-emerald-300">
+                          {m.to_table_id}
+                        </span>
+                      </span>
+                    </div>
+                    <div className="mt-0.5 text-[10.5px] text-stone-400">
+                      {m.reason}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
