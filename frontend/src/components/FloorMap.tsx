@@ -11,6 +11,7 @@ import {
   Wind,
   X,
 } from "lucide-react";
+import { ThreeFloorMap } from "@/components/ThreeFloorMap";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
@@ -247,9 +248,22 @@ export function FloorMap({
 
       {/* SVG Canvas */}
       <div className="relative w-full bg-[#070a12] p-2 sm:p-3">
+        <div className="h-[620px] max-h-[73vh] w-full overflow-hidden rounded-xl border border-stone-800/70">
+          <ThreeFloorMap
+            tables={tables}
+            guests={guests}
+            venue={venue}
+            movedGuests={movedGuests}
+            isPreviewMode={isPreviewMode}
+            thermalView={thermalView}
+            uncleRadar={uncleRadar}
+            selectedTableId={selectedTableId}
+            onSelectTable={setSelectedTableId}
+          />
+        </div>
         <svg
           viewBox="0 0 1000 700"
-          className="w-full h-auto max-h-[73vh] select-none rounded-xl"
+          className="hidden"
           role="img"
           aria-label="Baithak 44-Table Winter Banquet Floor Map"
         >

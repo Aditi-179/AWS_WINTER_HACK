@@ -59,7 +59,7 @@ RANDOM_SEED = 42
 # NFR-1: keep the whole request under 3.0s. CP-SAT's cap stays at 3.0s; a
 # high-quality greedy hint is installed first, and this budget stops the
 # search once a solid incumbent is available (the cap remains the hard limit).
-RESPONSE_BUDGET_SECONDS = 2.25
+RESPONSE_BUDGET_SECONDS = 1.2
 
 ELDERLY_DRAUGHT_THRESHOLD = 0.35
 FAMILY_COHESION_BONUS = 150
@@ -484,37 +484,76 @@ def _bad_table_pairs(tables: list[Table]) -> list[tuple[int, int]]:
     return pairs
 
 
+def _allowed_tables_for_guest(
+    guest: Guest,
+    tables: list[Table],
+    table_index: dict[str, int],
+    locked_guest_ids: set[str],
+) -> list[int]:
+    """Return the pruned list of valid table indices for `guest`."""
+    if (guest.is_pinned or guest.guest_id in locked_guest_ids) and guest.current_table_id:
+        cur_ti = table_index.get(guest.current_table_id)
+        if cur_ti is not None:
+            if not guest.needs_wheelchair or (
+                tables[cur_ti].wheelchair_accessible and tables[cur_ti].max_wheelchairs > 0
+            ):
+                return [cur_ti]
+
+    if guest.needs_wheelchair:
+        return [
+            ti
+            for ti, t in enumerate(tables)
+            if t.wheelchair_accessible and t.max_wheelchairs > 0
+        ]
+
+    return list(range(len(tables)))
+
+
 def _build_model(
     guests: list[Guest],
     tables: list[Table],
     mode: str,
+    locked_guest_ids: Optional[set[str]] = None,
 ) -> tuple[cp_model.CpModel, dict[tuple[int, int], cp_model.IntVar], list]:
     model = cp_model.CpModel()
+    table_index = {t.table_id: ti for ti, t in enumerate(tables)}
+    locked = locked_guest_ids or set()
 
     x: dict[tuple[int, int], cp_model.IntVar] = {}
+    guest_allowed: list[list[int]] = []
+    table_guests: list[list[int]] = [[] for _ in range(len(tables))]
+
     for gi, guest in enumerate(guests):
-        for ti, table in enumerate(tables):
-            x[(gi, ti)] = model.NewBoolVar(f"x_{guest.guest_id}_{table.table_id}")
-        model.AddExactlyOne(x[(gi, ti)] for ti in range(len(tables)))
+        allowed = _allowed_tables_for_guest(guest, tables, table_index, locked)
+        guest_allowed.append(allowed)
+        if len(allowed) == 1:
+            ti = allowed[0]
+            var = model.NewConstant(1)
+            x[(gi, ti)] = var
+            table_guests[ti].append(gi)
+        else:
+            for ti in allowed:
+                x[(gi, ti)] = model.NewBoolVar("")
+                table_guests[ti].append(gi)
+            model.AddExactlyOne(x[(gi, ti)] for ti in allowed)
 
-    # Hard constraint: seat-unit capacity.
+    # Hard constraint: seat-unit capacity (only over guests allowed at table ti).
     for ti, table in enumerate(tables):
-        model.Add(
-            sum(guests[gi].seat_units * x[(gi, ti)] for gi in range(len(guests)))
-            <= table.max_slot_units
-        )
+        allowed_gis = table_guests[ti]
+        if allowed_gis:
+            model.Add(
+                sum(guests[gi].seat_units * x[(gi, ti)] for gi in allowed_gis)
+                <= table.max_slot_units
+            )
 
-    # Hard constraints: wheelchair accessibility + per-table wheelchair limit.
-    wheelchair_indices = [gi for gi, g in enumerate(guests) if g.needs_wheelchair]
+    # Hard constraints: per-table wheelchair limit (inaccessible tables already pruned).
+    wheelchair_set = {gi for gi, g in enumerate(guests) if g.needs_wheelchair}
     for ti, table in enumerate(tables):
         if not table.wheelchair_accessible:
-            for gi in wheelchair_indices:
-                model.Add(x[(gi, ti)] == 0)
-        else:
-            model.Add(
-                sum(x[(gi, ti)] for gi in wheelchair_indices)
-                <= table.max_wheelchairs
-            )
+            continue
+        wc_at_table = [gi for gi in table_guests[ti] if gi in wheelchair_set]
+        if wc_at_table:
+            model.Add(sum(x[(gi, ti)] for gi in wc_at_table) <= table.max_wheelchairs)
 
     # Hard constraint: feuding uncles stay >= 250 units apart.
     guest_index = {g.guest_id: gi for gi, g in enumerate(guests)}
@@ -531,46 +570,43 @@ def _build_model(
             seen_pairs.add(pair)
             u, v = pair
             for t1, t2 in bad_pairs:
-                model.AddBoolOr(
-                    [x[(u, t1)].Not(), x[(v, t2)].Not()]
-                )
+                if (u, t1) in x and (v, t2) in x:
+                    model.AddBoolOr([x[(u, t1)].Not(), x[(v, t2)].Not()])
 
-    # Hard constraint: VIP pinning hook (active in V1 and V2).
-    table_index = {t.table_id: ti for ti, t in enumerate(tables)}
-    for gi, guest in enumerate(guests):
-        if guest.is_pinned and guest.current_table_id:
-            ti = table_index.get(guest.current_table_id)
-            if ti is not None:
-                model.Add(x[(gi, ti)] == 1)
-
-    # --- Soft objective ---------------------------------------------------
-    terms: list[cp_model.LinearExpr] = []
+    # --- Soft objective (LinearExpr.WeightedSum for fast C++ construction) ---
+    obj_vars: list[cp_model.IntVar] = []
+    obj_coeffs: list[int] = []
     same_vars: list[tuple[int, int, int, cp_model.IntVar]] = []
     for gi, guest in enumerate(guests):
-        for ti, table in enumerate(tables):
+        for ti in guest_allowed[gi]:
+            table = tables[ti]
+            coeff = 0
             if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
-                terms.append(
-                    -int(table.draught_risk * 500) * x[(gi, ti)]
-                )
+                coeff -= int(table.draught_risk * 500)
             if guest.prefers_warmth:
                 weight = (
                     WARMTH_WEIGHT_ELDERLY if guest.is_elderly else WARMTH_WEIGHT_OTHER
                 )
-                terms.append(
-                    int(table.warmth_score * weight) * x[(gi, ti)]
-                )
+                coeff += int(table.warmth_score * weight)
+            if coeff != 0:
+                obj_vars.append(x[(gi, ti)])
+                obj_coeffs.append(coeff)
 
-    # Family cohesion over consecutive pairs (O(N), not O(N^2)).
+    # Family cohesion over consecutive pairs (O(N), only on shared allowed tables).
     families: dict[str, list[int]] = {}
     for gi, guest in enumerate(guests):
         families.setdefault(guest.family_id, []).append(gi)
     for members in families.values():
         for left, right in zip(members, members[1:]):
-            for ti in range(len(tables)):
-                same = model.NewBoolVar(f"same_{left}_{right}_{tables[ti].table_id}")
+            shared_tables = [
+                ti for ti in guest_allowed[left] if (right, ti) in x
+            ]
+            for ti in shared_tables:
+                same = model.NewBoolVar("")
                 model.Add(same <= x[(left, ti)])
                 model.Add(same <= x[(right, ti)])
-                terms.append(FAMILY_COHESION_BONUS * same)
+                obj_vars.append(same)
+                obj_coeffs.append(FAMILY_COHESION_BONUS)
                 same_vars.append((left, right, ti, same))
 
     # Repair stability (mode == repair), pinned guests excluded.
@@ -579,20 +615,97 @@ def _build_model(
             if guest.is_pinned or not guest.current_table_id:
                 continue
             ti = table_index.get(guest.current_table_id)
-            if ti is None:
+            if ti is None or (gi, ti) not in x:
                 continue
             bonus = (
                 REPAIR_FLEXIBLE_BONUS if guest.is_flexible else REPAIR_FIXED_BONUS
             )
-            terms.append(bonus * x[(gi, ti)])
+            obj_vars.append(x[(gi, ti)])
+            obj_coeffs.append(bonus)
 
-    model.Maximize(sum(terms))
+    model.Maximize(cp_model.LinearExpr.WeightedSum(obj_vars, obj_coeffs))
     return model, x, same_vars
 
 
 # ---------------------------------------------------------------------------
 # Public entrypoint
 # ---------------------------------------------------------------------------
+def _run_cpsat(
+    guests: list[Guest],
+    tables: list[Table],
+    mode: str,
+    hint: Optional[dict[int, int]],
+    started: float,
+    locked_guest_ids: Optional[set[str]] = None,
+    use_presolve: bool = False,
+) -> Optional[dict[int, int]]:
+    model, x, same_vars = _build_model(
+        guests, tables, mode, locked_guest_ids=locked_guest_ids
+    )
+
+    if hint is not None:
+        locked = locked_guest_ids or set()
+        for gi, ti in hint.items():
+            guest = guests[gi]
+            if guest.is_pinned or guest.guest_id in locked:
+                continue
+            if (gi, ti) in x:
+                model.AddHint(x[(gi, ti)], 1)
+        for left, right, ti, same in same_vars:
+            model.AddHint(
+                same, 1 if hint[left] == ti and hint[right] == ti else 0
+            )
+
+    remaining = started + RESPONSE_BUDGET_SECONDS - time.perf_counter()
+    if remaining <= 0.1:
+        return None
+    solver = cp_model.CpSolver()
+    solver.parameters.max_time_in_seconds = min(MAX_TIME_SECONDS, max(0.25, remaining))
+    solver.parameters.num_search_workers = NUM_SEARCH_WORKERS
+    solver.parameters.random_seed = RANDOM_SEED
+    solver.parameters.log_search_progress = False
+    solver.parameters.cp_model_presolve = use_presolve
+    solver.parameters.linearization_level = 1 if use_presolve else 0
+
+    stop_timer = threading.Timer(remaining, solver.StopSearch)
+    stop_timer.daemon = True
+    stop_timer.start()
+    try:
+        status = solver.Solve(model)
+    finally:
+        stop_timer.cancel()
+
+    if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return None
+    return {
+        gi: next(ti for ti in range(len(tables)) if (gi, ti) in x and solver.Value(x[(gi, ti)]) == 1)
+        for gi in range(len(guests))
+    }
+
+
+def _repair_locked_guests(
+    guests: list[Guest], tables: list[Table], overrides: Optional[OverrideOptions]
+) -> set[str]:
+    """In repair mode, lock non-flexible, non-conflicting existing guests for fast optimality."""
+    table_by_id = {t.table_id: t for t in tables}
+    overridden_tables = set(overrides.convert_tables_for_wheelchair if overrides else []) | set(
+        overrides.double_wheelchair_tables if overrides else []
+    )
+    locked: set[str] = set()
+    for g in guests:
+        if not g.current_table_id or g.current_table_id not in table_by_id:
+            continue
+        if g.is_flexible or g.avoid_guest_ids:
+            continue
+        if g.current_table_id in overridden_tables:
+            continue
+        t = table_by_id[g.current_table_id]
+        if g.is_elderly and t.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
+            continue
+        locked.add(g.guest_id)
+    return locked
+
+
 def solve(request: SolveRequest) -> SolveResponse:
     started = time.perf_counter()
 
@@ -632,50 +745,38 @@ def solve(request: SolveRequest) -> SolveResponse:
         )
         return _infeasible_response(started, explanation, details, guests)
 
-    model, x, same_vars = _build_model(guests, tables, request.mode)
-
     hint = _greedy_assignment(guests, tables, request.mode)
-    if hint is not None:
-        # A complete hint (decision vars + cohesion aux vars) is required for
-        # CP-SAT to accept the warm start on a model this large.
-        for gi, ti in hint.items():
-            model.AddHint(x[(gi, ti)], 1)
-        for left, right, ti, same in same_vars:
-            model.AddHint(same, 1 if hint[left] == ti and hint[right] == ti else 0)
-
-    solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = MAX_TIME_SECONDS
-    solver.parameters.num_search_workers = NUM_SEARCH_WORKERS
-    solver.parameters.random_seed = RANDOM_SEED
-    solver.parameters.log_search_progress = False
-    # The 400x44 model is large; the default full presolve/LP machinery spends
-    # the whole budget before yielding an incumbent. These keep the search
-    # focused on finding and improving rule-compliant seating within 3.0s.
-    solver.parameters.cp_model_presolve = False
-    solver.parameters.linearization_level = 0
-
-    # CP-SAT's cap stays at 3.0s. A watchdog stops the search once the request
-    # budget is spent so the API response is always < 3.0s (NFR-1).
-    remaining = started + RESPONSE_BUDGET_SECONDS - time.perf_counter()
-    stop_timer = threading.Timer(max(remaining, 0.05), solver.StopSearch)
-    stop_timer.daemon = True
-    stop_timer.start()
-    try:
-        status = solver.Solve(model)
-    finally:
-        stop_timer.cancel()
     candidates: list[dict[int, int]] = []
     if hint is not None:
         candidates.append(hint)  # verified greedy incumbent
-    if status in (cp_model.OPTIMAL, cp_model.FEASIBLE):
-        candidates.append(
-            {
-                gi: next(
-                    ti for ti in range(len(tables)) if solver.Value(x[(gi, ti)]) == 1
-                )
-                for gi in range(len(guests))
-            }
+
+    solved_assignment: Optional[dict[int, int]] = None
+    if request.mode == "repair":
+        locked = _repair_locked_guests(guests, tables, request.override_options)
+        if locked:
+            solved_assignment = _run_cpsat(
+                guests,
+                tables,
+                request.mode,
+                hint,
+                started,
+                locked_guest_ids=locked,
+                use_presolve=False,
+            )
+
+    if solved_assignment is None:
+        solved_assignment = _run_cpsat(
+            guests,
+            tables,
+            request.mode,
+            hint,
+            started,
+            locked_guest_ids=None,
+            use_presolve=False,
         )
+
+    if solved_assignment is not None:
+        candidates.append(solved_assignment)
 
     if not candidates:
         details = _constraint_conflict_details(tables, guests)
