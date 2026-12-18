@@ -6,9 +6,9 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { PointerLockControls } from "three/examples/jsm/controls/PointerLockControls.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import {
-  Accessibility,
   Eye,
   Footprints,
+  MapPin,
   Navigation,
   Volume2,
   VolumeX,
@@ -1273,15 +1273,31 @@ export function ThreeFloorMap({
           3. Auto-Walk Aisle
         </button>
 
-        {primaryWheelchairTable && (
-          <button
-            type="button"
-            onClick={() => flyToTable(primaryWheelchairTable.table_id)}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2.5 py-1.5 text-[11px] font-semibold text-cyan-200 hover:bg-slate-800 border border-cyan-500/30 transition cursor-pointer"
-          >
-            <Accessibility className="h-3.5 w-3.5" />
-            Fly to {primaryWheelchairTable.table_id} ♿
-          </button>
+        {tables.length > 0 && (
+          <div className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-2 py-1 text-[11px] font-semibold text-cyan-200 border border-cyan-500/30">
+            <MapPin className="h-3.5 w-3.5 text-cyan-400 shrink-0" />
+            <select
+              aria-label="Fly to table"
+              value={selectedTableId ?? ""}
+              onChange={(e) => {
+                if (e.target.value) flyToTable(e.target.value);
+              }}
+              className="bg-transparent text-[11px] font-semibold text-cyan-200 focus:outline-none cursor-pointer"
+            >
+              <option value="" className="bg-slate-900 text-slate-300">
+                Fly to Table...
+              </option>
+              {tables.map((t) => (
+                <option
+                  key={t.table_id}
+                  value={t.table_id}
+                  className="bg-slate-900 text-slate-100"
+                >
+                  {t.table_id} {t.wheelchair_accessible ? "♿" : ""} • {t.zone}
+                </option>
+              ))}
+            </select>
+          </div>
         )}
 
         <button
