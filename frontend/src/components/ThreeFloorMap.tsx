@@ -520,15 +520,15 @@ export function ThreeFloorMap({
 
     // Keyboard WASD + E-to-Inspect state
     const keys = { w: false, a: false, s: false, d: false };
-    const aimedTableRef = useRef<string | null>(null);
+    let aimedTableIdLocal: string | null = null;
     const onKeyDown = (e: KeyboardEvent) => {
       if (activeModeRef.current !== "walk") return;
       if (e.code === "KeyW" || e.code === "ArrowUp") keys.w = true;
       if (e.code === "KeyS" || e.code === "ArrowDown") keys.s = true;
       if (e.code === "KeyA" || e.code === "ArrowLeft") keys.a = true;
       if (e.code === "KeyD" || e.code === "ArrowRight") keys.d = true;
-      if (e.code === "KeyE" && aimedTableRef.current) {
-        onSelectTableRef.current(aimedTableRef.current);
+      if (e.code === "KeyE" && aimedTableIdLocal) {
+        onSelectTableRef.current(aimedTableIdLocal);
       }
     };
     const onKeyUp = (e: KeyboardEvent) => {
@@ -743,14 +743,14 @@ export function ThreeFloorMap({
             hits.length > 0 && hits[0].instanceId !== undefined && hits[0].distance < 10
               ? tablesRef.current[hits[0].instanceId]?.table_id ?? null
               : null;
-          if (hitId !== aimedTableRef.current) {
-            aimedTableRef.current = hitId;
+          if (hitId !== aimedTableIdLocal) {
+            aimedTableIdLocal = hitId;
             setAimedTableId(hitId);
           }
         }
       } else {
-        if (aimedTableRef.current !== null) {
-          aimedTableRef.current = null;
+        if (aimedTableIdLocal !== null) {
+          aimedTableIdLocal = null;
           setAimedTableId(null);
         }
       }
