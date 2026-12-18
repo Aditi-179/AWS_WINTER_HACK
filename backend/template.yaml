@@ -1,0 +1,138 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Transform: AWS::Serverless-2016-10-31
+Description: Baithak V1 — Serverless Shaadi Seating Solver (HTTP API + Express Step Functions + OR-Tools)
+
+Parameters:
+  BedrockModelId:
+    Type: String
+    Default: anthropic.claude-3-5-haiku-20241022-v1:0
+    Description: Amazon Bedrock model ID for Hinglish RSVP parsing
+
+Resources:
+  ParserLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: baithak-parser-lambda
+      CodeUri: parser_lambda/
+      Handler: handler.lambda_handler
+      Runtime: python3.11
+      MemorySize: 256
+      Timeout: 10
+      Environment:
+        Variables:
+          BEDROCK_MODEL_ID: !Ref BedrockModelId
+      Policies:
+        - Statement:
+            - Effect: Allow
+              Action:
+                - bedrock:InvokeModel
+              Resource:
+                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*"
+
+  SolverLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: baithak-solver-lambda
+      PackageType: Image
+      MemorySize: 2048
+      Timeout: 15
+      Events:
+        InitRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BaithakHttpApi
+            Path: /init
+            Method: GET
+    Metadata:
+      Dockerfile: Dockerfile
+      DockerContext: ./solver_lambda
+      DockerTag: python3.11-v1
+
+  ExplainerLambda:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: baithak-explainer-lambda
+      CodeUri: explainer_lambda/
+      Handler: handler.lambda_handler
+      Runtime: python3.11
+      MemorySize: 256
+      Timeout: 10
+
+  BaithakStateMachine:
+    Type: AWS::Serverless::StateMachine
+    Properties:
+      Name: baithak-seating-workflow
+      Type: EXPRESS
+      DefinitionUri: infra/step_functions.asl.json
+      DefinitionSubstitutions:
+        ParserLambdaArn: !GetAtt ParserLambda.Arn
+        SolverLambdaArn: !GetAtt SolverLambda.Arn
+        ExplainerLambdaArn: !GetAtt ExplainerLambda.Arn
+      Policies:
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ParserLambda
+        - LambdaInvokePolicy:
+            FunctionName: !Ref SolverLambda
+        - LambdaInvokePolicy:
+            FunctionName: !Ref ExplainerLambda
+
+  ApiGatewayStepFunctionsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: apigateway.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: AllowStartSyncExecution
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - states:StartSyncExecution
+                Resource: !Ref BaithakStateMachine
+
+  BaithakHttpApi:
+    Type: AWS::Serverless::HttpApi
+    Properties:
+      CorsConfiguration:
+        AllowOrigins:
+          - "*"
+        AllowMethods:
+          - GET
+          - POST
+          - OPTIONS
+        AllowHeaders:
+          - Content-Type
+          - Authorization
+
+  SolveIntegration:
+    Type: AWS::ApiGatewayV2::Integration
+    Properties:
+      ApiId: !Ref BaithakHttpApi
+      IntegrationType: AWS_PROXY
+      IntegrationSubtype: StepFunctions-StartSyncExecution
+      CredentialsArn: !GetAtt ApiGatewayStepFunctionsRole.Arn
+      PayloadFormatVersion: "1.0"
+      RequestParameters:
+        StateMachineArn: !Ref BaithakStateMachine
+        Input: "$request.body"
+
+  SolveRoute:
+    Type: AWS::ApiGatewayV2::Route
+    Properties:
+      ApiId: !Ref BaithakHttpApi
+      RouteKey: "POST /seating/solve"
+      Target: !Sub "integrations/${SolveIntegration}"
+
+Outputs:
+  ApiUrl:
+    Description: Base URL for NEXT_PUBLIC_API_URL in AWS Amplify
+    Value: !Sub "https://${BaithakHttpApi}.execute-api.${AWS::Region}.amazonaws.com"
+  StateMachineArn:
+    Description: Express Step Functions State Machine ARN
+    Value: !Ref BaithakStateMachine

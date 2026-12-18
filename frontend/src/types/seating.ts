@@ -1,0 +1,153 @@
+/**
+ * Canonical TypeScript interfaces for Baithak (matching docs/SRS.md §2 1:1,
+ * including V2 hooks: `is_pinned` and `event_id`).
+ */
+
+export interface Table {
+  table_id: string;
+  label: string;
+  x: number;
+  y: number;
+  max_slot_units: number;
+  warmth_score: number;
+  draught_risk: number;
+  wheelchair_accessible: boolean;
+  max_wheelchairs: number;
+  zone: string;
+}
+
+export interface Guest {
+  guest_id: string;
+  name: string;
+  family_id: string;
+  is_elderly: boolean;
+  needs_wheelchair: boolean;
+  prefers_warmth: boolean;
+  seat_units: number;
+  is_flexible: boolean;
+  is_pinned: boolean; // V2 hook
+  avoid_guest_ids: string[];
+  current_table_id: string | null;
+}
+
+export interface VenuePoint {
+  id: string;
+  x: number;
+  y: number;
+}
+
+export interface VenueRect {
+  id?: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface VenueMetadata {
+  stage: VenueRect;
+  heaters: VenuePoint[];
+  doors: VenuePoint[];
+  windows: VenuePoint[];
+  wheelchair_aisles: VenueRect[];
+  size: {
+    width: number;
+    height: number;
+    units_per_meter: number;
+  };
+}
+
+export interface EventState {
+  event_id: string; // V2 hook
+  version: number;
+  tables: Table[];
+  guests: Guest[];
+  venue?: VenueMetadata;
+}
+
+export interface OverrideOptions {
+  convert_tables_for_wheelchair?: string[];
+  double_wheelchair_tables?: string[];
+}
+
+export interface AddFamilyDelta {
+  family_id?: string;
+  family_name: string;
+  num_guests: number;
+  wheelchair_count?: number;
+  elderly_count?: number;
+  prefers_warmth?: boolean;
+  is_flexible?: boolean;
+  names?: string[];
+}
+
+export interface StructuredDelta {
+  add_families?: AddFamilyDelta[];
+  add_guests?: Guest[];
+  remove_guest_ids?: string[];
+  pin_guests?: Array<{ guest_id: string; table_id?: string }>;
+  unpin_guest_ids?: string[];
+  avoid_pairs?: Array<[string, string]>;
+}
+
+export interface SolveRequest {
+  event_id: string;
+  mode: "initial" | "repair";
+  raw_message: string | null;
+  structured_delta: StructuredDelta | null;
+  current_tables: Table[];
+  current_guests: Guest[];
+  override_options: OverrideOptions;
+}
+
+export interface MovedGuest {
+  guest_id: string;
+  name: string;
+  from_table_id: string | null;
+  to_table_id: string;
+  reason: string;
+}
+
+export interface Metrics {
+  total_guests: number;
+  happiness_score: number;
+  stability_percent: number;
+  moved_existing_count: number;
+  uncle_conflicts: number;
+  wheelchair_violations: number;
+  elderly_in_draught: number;
+}
+
+export interface TradeoffOption {
+  option_id: string;
+  title: string;
+  impact: string;
+  override_payload: OverrideOptions;
+}
+
+export interface InfeasibleDetails {
+  bottleneck: string;
+  required: number;
+  available: number;
+  options: TradeoffOption[];
+}
+
+export interface SolveResponse {
+  status: "FEASIBLE" | "INFEASIBLE";
+  verified: boolean;
+  solve_time_ms: number;
+  metrics: Metrics | null;
+  updated_guests: Guest[];
+  moved_guests: MovedGuest[];
+  explanation: string;
+  infeasible_details: InfeasibleDetails | null;
+}
+
+export type ActivityStage =
+  | "idle"
+  | "reading"
+  | "solving"
+  | "verifying"
+  | "ready"
+  | "infeasible"
+  | "error";
