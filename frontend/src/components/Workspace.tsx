@@ -111,6 +111,7 @@ export function Workspace({
         event_id: event.id,
         version: event.latest ?? 0,
         guests: draft?.guests ?? [],
+        importName: draft?.importName,
         source: draft?.source ?? null,
       });
     } catch (e) {
@@ -373,6 +374,7 @@ export function Workspace({
                 </button>
               </>
             )}
+            {map.importName && <span className="roster-source">Imported · {map.importName}</span>}
             <TopScoreboard plan={map} proposed={map === simulation} />
           </div>
           <FloorMap
@@ -432,6 +434,7 @@ export function Workspace({
                     <p>
                       {event.guests} guests · {event.tables} tables
                     </p>
+                    {latest.importName && <p className="roster-source">Imported · {latest.importName}</p>}
                     <button className="primary" onClick={() => setView(latest)}>
                       View Approved Plan
                     </button>

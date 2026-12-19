@@ -1,4 +1,4 @@
-import { useState, useRef, useLayoutEffect, useMemo } from "react";
+import { useState, useRef, useLayoutEffect, useMemo, useEffect } from "react";
 import { layout } from "@/lib/eventStore";
 import { CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
 import { GuestImport } from "./GuestUploadModal";
@@ -37,6 +37,7 @@ export function DraftEditor({
   const [search, setSearch] = useState("");
   const latest = useRef(draft);
   const request = useRef(0);
+  const checkAfterResize = useRef(false);
   useLayoutEffect(() => {
     latest.current = draft;
   }, [draft]);
@@ -58,7 +59,19 @@ export function DraftEditor({
   const uniform = tables.every(
     (t) => t.max_slot_units === tables[0].max_slot_units,
   );
+  const perTable = tables[0].max_slot_units;
+  const invalidSize = uniform && (!Number.isInteger(perTable) || perTable < 1 || perTable > 20);
+  const canCheck = !invalid && !invalidSize && !pending && guests.length > 0;
+  // Mixed layouts need the actual table IDs before capacity can be calculated.
+  const total = invalid || invalidSize || (dirty && !uniform)
+    ? null
+    : uniform ? n * perTable : capacity(tables);
+  const needed = units(guests);
   const ready = checked === draft && !blocked && !errors.length;
+  useEffect(() => {
+    if (checked === draft && errors.length)
+      document.getElementById("feasibility")?.scrollIntoView({ block: "center" });
+  }, [checked, draft, errors]);
   const obsolete = (g: Guest) =>
     !!g.current_table_id &&
     !tables.some((t) => t.table_id === g.current_table_id);
@@ -89,14 +102,19 @@ export function DraftEditor({
             old?.wheelchair_accessible ?? t.wheelchair_accessible,
         };
       });
-      change({ ...current, ...hall, tables: resized });
+      const next = { ...current, ...hall, tables: resized };
+      change(next);
+      if (checkAfterResize.current) setChecked(next);
     } catch {
       if (id === request.current)
         setLoadError(
           "Could not update the hall. Your existing layout is still available.",
         );
     } finally {
-      if (id === request.current) setLoading(false);
+      if (id === request.current) {
+        checkAfterResize.current = false;
+        setLoading(false);
+      }
     }
   }
   const setTables = (tables: Table[]) => change({ ...draft, tables });
@@ -108,10 +126,10 @@ export function DraftEditor({
           <h3>Banquet hall</h3>
           <div className="hall-stats" role="status">
             <strong>
-              {loading ? "Updating hall…" : tables.length + " tables"}
+              {invalid ? "Check table count" : n + " tables"}
             </strong>
-            <span>{capacity(tables)} seat units</span>
-            <span>{spaces(tables)} wheelchair spaces</span>
+            {total !== null && <span>{total} seat units</span>}
+            <span>{loading ? "Updating layout…" : dirty ? "Layout pending" : spaces(tables) + " wheelchair spaces"}</span>
           </div>
           <div className="hall-fields">
             <label>
@@ -127,6 +145,7 @@ export function DraftEditor({
                 aria-describedby="hall-help"
                 onChange={(e) => {
                   request.current++;
+                  checkAfterResize.current = false;
                   setLoading(false);
                   setLoadError("");
                   setCount(e.target.value);
@@ -147,6 +166,8 @@ export function DraftEditor({
                 type="number"
                 min={1}
                 max={20}
+                aria-invalid={invalidSize}
+                aria-describedby="hall-help"
                 value={uniform ? tables[0].max_slot_units || "" : ""}
                 placeholder="Mixed capacities"
                 onChange={(e) =>
@@ -164,6 +185,7 @@ export function DraftEditor({
             One regular chair uses one unit. A wheelchair uses two.
           </small>
           {invalid && <p role="alert">Enter a whole number from 4 to 80.</p>}
+          {invalidSize && <p role="alert">Enter 1 to 20 whole seat units per table.</p>}
           {loadError && (
             <p role="alert">
               {loadError} <button onClick={resize}>Retry</button>
@@ -179,7 +201,7 @@ export function DraftEditor({
               Keep {tables.length} tables
             </button>
           )}
-          {guests.length > 0 && !dirty && (
+          {guests.length > 0 && !dirty && !invalidSize && setup.wheelchairs > 0 && (
             <p className="setup-note">
               {setup.wheelchairs} wheelchair spaces needed · {setup.standard}{" "}
               regular chairs possible
@@ -340,6 +362,7 @@ export function DraftEditor({
           }
           manual={manual}
           pending={(value) => {
+            checkAfterResize.current = false;
             setPending(value);
             setChecked(undefined);
           }}
@@ -373,46 +396,40 @@ export function DraftEditor({
           <strong>
             {pending
               ? "Review the selected file"
-              : dirty
-                ? "Update the table count"
+              : invalid || invalidSize || loadError
+                ? "Review your hall settings"
                 : !guests.length
                   ? "Add guests to get started"
                   : ready
-                    ? "Ready to optimize"
+                    ? "Ready to generate seating"
                     : checked === draft
                       ? "Review the issues above"
-                      : "Check your seating requirements"}
+                      : loading ? "Updating the hall…" : "Next, check feasibility"}
           </strong>
           <small>
             {pending
               ? "Confirm or cancel the import to continue."
-              : guests.length
-                ? units(guests) +
-                  " of " +
-                  capacity(tables) +
-                  " units needed ? " +
-                  (units(guests) > capacity(tables)
-                    ? units(guests) - capacity(tables) + " short"
-                    : setup.vacant + " spare")
-                : "Upload a CSV or add a family."}
+              : !guests.length
+                ? "Upload a CSV or add a family."
+                : total === null
+                  ? `${needed} seat units needed`
+                  : `${needed} of ${total} seat units needed · ${Math.abs(total - needed)} ${needed > total ? "short" : "spare"}`}
           </small>
         </div>
         <div>
           <button
-            className={!ready && !blocked && guests.length ? "primary" : ""}
-            disabled={blocked || !guests.length}
+            className={!ready && canCheck ? "primary" : ""}
+            disabled={!canCheck || ready}
             onClick={() => {
-              setChecked(draft);
-              if (errors.length)
-                requestAnimationFrame(() =>
-                  document
-                    .getElementById("feasibility")
-                    ?.scrollIntoView({ block: "center" }),
-                );
+              // Clicking directly from the count input also triggers its blur.
+              if (dirty) {
+                checkAfterResize.current = true;
+                if (!loading) void resize();
+              } else setChecked(draft);
             }}
           >
             {ready ? <CheckCircle2 size={16} /> : <ClipboardCheck size={16} />}{" "}
-            Check Feasibility
+            {ready ? "Feasibility checked" : "Check Feasibility"}
           </button>{" "}
           <button
             className={ready ? "primary" : ""}
