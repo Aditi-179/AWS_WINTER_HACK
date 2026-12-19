@@ -11,11 +11,11 @@ import json
 from typing import Any
 
 try:  # Docker Lambda layout (solver_lambda contents copied to /var/task)
-    from .data_generator import EVENT_ID, generate_guests, generate_tables
+    from .data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from .models import SolveRequest
     from .solver import solve
 except ImportError:  # pragma: no cover
-    from data_generator import EVENT_ID, generate_guests, generate_tables
+    from data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from models import SolveRequest
     from solver import solve
 
@@ -64,19 +64,27 @@ def _is_init_request(event: dict[str, Any]) -> bool:
     return raw_path.endswith("/init") or method == "GET"
 
 
-def _build_initial_event_state() -> dict[str, Any]:
-    tables = generate_tables()
-    guests = generate_guests()
+def _build_initial_event_state(num_tables: int = 44, num_guests: int = 400) -> dict[str, Any]:
+    if not 4 <= num_tables <= 80:
+        raise ValueError("Number of tables must be between 4 and 80.")
+    if not 1 <= num_guests <= num_tables * 10:
+        raise ValueError(f"Number of guests must be between 1 and {num_tables * 10}.")
+    custom = (num_tables, num_guests) != (44, 400)
+    event_id = f"custom-{num_tables}t-{num_guests}g" if custom else EVENT_ID
+    tables = generate_custom_tables(num_tables) if custom else generate_tables()
+    guests = generate_custom_guests(num_guests, num_tables) if custom else generate_guests()
     solved = solve(
         SolveRequest(
-            event_id=EVENT_ID,
+            event_id=event_id,
             mode="initial",
             current_tables=tables,
             current_guests=guests,
         )
     )
+    if solved.status != "FEASIBLE":
+        raise ValueError(f"Could not fit {num_guests} guests into {num_tables} tables: {solved.explanation}")
     return {
-        "event_id": EVENT_ID,
+        "event_id": event_id,
         "version": 1,
         "tables": [t.model_dump(mode="json") for t in tables],
         "guests": [g.model_dump(mode="json") for g in solved.updated_guests],
@@ -86,7 +94,13 @@ def _build_initial_event_state() -> dict[str, Any]:
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     proxy = _is_proxy_event(event)
     if proxy and _is_init_request(event):
-        return _proxy_response(200, _build_initial_event_state())
+        try:
+            query = event.get("queryStringParameters") or {}
+            num_tables = int(query.get("num_tables", 44))
+            num_guests = int(query.get("num_guests", 400))
+            return _proxy_response(200, _build_initial_event_state(num_tables, num_guests))
+        except (TypeError, ValueError) as exc:
+            return _proxy_response(422, {"detail": str(exc)})
     try:
         payload = _extract_payload(event)
         request = SolveRequest.model_validate(payload)
