@@ -27,7 +27,7 @@ def _request(
 ) -> tuple[int, dict[str, str], dict[str, Any]]:
     url = f"{API_URL}{path}"
     data = json.dumps(body).encode("utf-8") if body is not None else None
-    headers = {"Accept": "application/json"}
+    headers = {"Accept": "application/json", "Origin": "https://example.amplifyapp.com"}
     if data is not None:
         headers["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=headers, method=method)

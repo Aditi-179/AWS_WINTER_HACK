@@ -53,7 +53,11 @@
       "Type": "Task",
       "Resource": "${ExplainerLambdaArn}",
       "Parameters": {
-        "request.$": "$",
+        "request": {
+          "current_tables.$": "$.current_tables",
+          "current_guests.$": "$.current_guests",
+          "override_options.$": "$.override_options"
+        },
         "solver_result.$": "$.solver_result"
       },
       "End": true

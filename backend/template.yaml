@@ -46,7 +46,7 @@ Resources:
     Metadata:
       Dockerfile: Dockerfile
       DockerContext: ./solver_lambda
-      DockerTag: python3.11-v1
+      DockerTag: python3.12-v2
 
   ExplainerLambda:
     Type: AWS::Serverless::Function
