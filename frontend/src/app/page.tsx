@@ -68,6 +68,7 @@ export default function BaithakDashboardPage() {
       setProposal(null);
       setPendingOverrides(null);
       setInfeasible(null);
+      setAppliedSummary(null);
       setActivityStage("idle");
       try {
         if (forceReset || customCounts) {
@@ -103,7 +104,8 @@ export default function BaithakDashboardPage() {
   );
 
   useEffect(() => {
-    void loadInitial(false);
+    const timer = window.setTimeout(() => void loadInitial(false), 0);
+    return () => window.clearTimeout(timer);
   }, [loadInitial]);
 
   const runSolve = useCallback(
@@ -319,7 +321,7 @@ export default function BaithakDashboardPage() {
                 tables={displayedTables}
                 guests={displayedGuests}
                 venue={eventState.venue}
-                movedGuests={proposal?.moved_guests ?? []}
+                movedGuests={proposal?.moved_guests ?? appliedSummary?.movedGuests ?? []}
                 isPreviewMode={Boolean(
                   proposal && proposal.status === "FEASIBLE"
                 )}

@@ -1,5 +1,8 @@
 @import "tailwindcss";
 
+@keyframes venue-dash { to { stroke-dashoffset: -24; } }
+.venue-leader { animation: venue-dash 1.2s linear infinite; }
+
 :root {
   --background: #07090e;
   --foreground: #f5f5f4;
