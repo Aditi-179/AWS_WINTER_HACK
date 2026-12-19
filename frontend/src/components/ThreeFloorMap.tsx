@@ -19,7 +19,7 @@ const W = 40,
   D = 28,
   R = 0.9;
 type P = [number, number, number];
-type View = "top" | "overview" | "focus" | "walk";
+type View = "top" | "overview" | "focus" | "walk" | "autowalk";
 type Props = {
   tables: Table[];
   guests: Guest[];
@@ -974,12 +974,30 @@ function GuestTokens({ seats }: { seats: Seat[] }) {
   const tokens = useRef<THREE.InstancedMesh>(null);
   const outlines = useRef<THREE.InstancedMesh>(null);
   const movedRings = useRef<THREE.InstancedMesh>(null);
+  const heads = useRef<THREE.InstancedMesh>(null);
+  const bodies = useRef<THREE.InstancedMesh>(null);
   useLayoutEffect(() => {
     const d = new THREE.Object3D(),
       color = new THREE.Color();
-    if (!tokens.current || !outlines.current || !movedRings.current) return;
+    if (!tokens.current || !outlines.current || !movedRings.current || !heads.current || !bodies.current) return;
+    const conflictGuests = new Set<string>();
+    seats.forEach(({ guest }) => {
+      if (!guest?.avoid_guest_ids.length) return;
+      conflictGuests.add(guest.guest_id);
+      guest.avoid_guest_ids.forEach((id) => conflictGuests.add(id));
+    });
     seats.forEach((s, i) => {
       const guest = s.guest;
+      const hasConflict = !!guest && conflictGuests.has(guest.guest_id);
+      const headColor = hasConflict
+        ? "#fb7185"
+        : guest?.needs_wheelchair
+          ? "#22d3ee"
+          : guest?.is_elderly
+            ? "#fbbf24"
+            : guest?.is_flexible
+              ? "#34d399"
+              : "#e7e5e4";
       d.rotation.set(-Math.PI / 2, 0, 0);
       d.position.set(s.x, 0.46 * s.scale, s.z);
       d.scale.setScalar(s.guest ? s.scale : 0.00001);
@@ -1003,13 +1021,22 @@ function GuestTokens({ seats }: { seats: Seat[] }) {
       outlines.current!.setMatrixAt(i, d.matrix);
       outlines.current!.setColorAt(
         i,
-        color.set(guest?.avoid_guest_ids.length ? C.conflict : C.linenHighlight),
+        color.set(hasConflict ? C.conflict : C.linenHighlight),
       );
       d.scale.setScalar(guest && s.moved ? s.scale : 0.00001);
       d.updateMatrix();
       movedRings.current!.setMatrixAt(i, d.matrix);
+      d.rotation.set(0, 0, 0);
+      d.scale.setScalar(guest ? s.scale : 0.00001);
+      d.position.set(s.x, 0.88 * s.scale, s.z);
+      d.updateMatrix();
+      bodies.current!.setMatrixAt(i, d.matrix);
+      d.position.set(s.x, 1.26 * s.scale, s.z);
+      d.updateMatrix();
+      heads.current!.setMatrixAt(i, d.matrix);
+      heads.current!.setColorAt(i, color.set(headColor));
     });
-    for (const mesh of [tokens.current, outlines.current, movedRings.current]) {
+    for (const mesh of [tokens.current, outlines.current, movedRings.current, heads.current, bodies.current]) {
       mesh.instanceMatrix.needsUpdate = true;
       if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
     }
@@ -1027,6 +1054,14 @@ function GuestTokens({ seats }: { seats: Seat[] }) {
       <instancedMesh ref={movedRings} args={[undefined, undefined, seats.length]}>
         <torusGeometry args={[0.23, 0.022, 5, 16]} />
         <meshBasicMaterial color={C.teal} toneMapped={false} />
+      </instancedMesh>
+      <instancedMesh ref={bodies} args={[undefined, undefined, seats.length]} castShadow>
+        <cylinderGeometry args={[0.14, 0.23, 0.52, 8]} />
+        <meshStandardMaterial color={C.linen} roughness={0.86} />
+      </instancedMesh>
+      <instancedMesh ref={heads} args={[undefined, undefined, seats.length]} castShadow>
+        <sphereGeometry args={[0.2, 12, 10]} />
+        <meshStandardMaterial color="#ffffff" roughness={0.72} />
       </instancedMesh>
     </group>
   );
@@ -1292,6 +1327,98 @@ function CameraRig({
     />
   );
 }
+function AutoWalkRig({
+  venue,
+  tables,
+  world,
+  onComplete,
+}: {
+  venue: VenueMetadata;
+  tables: Table[];
+  world: (x: number, y: number) => [number, number];
+  onComplete: () => void;
+}) {
+  const { camera } = useThree();
+  const progress = useRef(0);
+  const path = useMemo(() => {
+    const aisle = [...venue.wheelchair_aisles].sort((a, b) => b.width - a.width)[0];
+    const desiredY = aisle ? aisle.y + aisle.height / 2 : venue.size.height / 2;
+    const rows = [...new Set(tables.map((table) => table.y))].sort((a, b) => a - b);
+    const lanes = rows.slice(0, -1).map((row, index) => ({
+      y: (row + rows[index + 1]) / 2,
+      width: rows[index + 1] - row,
+    }));
+    // Aisle metadata is fixed, while custom halls can place a row inside it.
+    const lane = lanes.sort(
+      (a, b) => b.width - a.width || Math.abs(a.y - desiredY) - Math.abs(b.y - desiredY),
+    )[0];
+    const y = lane?.y ?? desiredY;
+    const left = venue.size.width * 0.06;
+    const right = venue.size.width * 0.94;
+    const points = [left, (left + right) / 2, right].map((x) => {
+      const [wx, wz] = world(x, y);
+      return new THREE.Vector3(wx, 1.65, wz);
+    });
+    return new THREE.CatmullRomCurve3(points);
+  }, [venue.wheelchair_aisles, venue.size, tables, world]);
+  useFrame((_, delta) => {
+    progress.current = Math.min(1, progress.current + Math.min(delta, 0.05) * 0.07);
+    const position = path.getPointAt(progress.current);
+    const ahead = path.getPointAt(Math.min(1, progress.current + 0.025));
+    camera.position.copy(position);
+    camera.lookAt(ahead.x, 1.5, ahead.z);
+    if (progress.current === 1) onComplete();
+  });
+  return null;
+}
+function SpatialHallAudio({ enabled }: { enabled: boolean }) {
+  const { camera, scene } = useThree();
+  useEffect(() => {
+    if (!enabled) return;
+    let disposed = false;
+    const listener = new THREE.AudioListener();
+    camera.add(listener);
+    const context = listener.context;
+    const length = context.sampleRate * 2;
+    const buffer = context.createBuffer(1, length, context.sampleRate);
+    const samples = buffer.getChannelData(0);
+    let filtered = 0;
+    for (let i = 0; i < length; i++) {
+      filtered = filtered * 0.985 + (Math.random() * 2 - 1) * 0.015;
+      samples[i] = filtered * 0.25;
+    }
+    const sounds = [
+      { position: [0, 1.5, D / 2 - 1] as const, volume: 0.22 },
+      { position: [0, 1.5, -D / 3] as const, volume: 0.12 },
+    ].map(({ position, volume }) => {
+      const anchor = new THREE.Object3D();
+      anchor.position.set(...position);
+      const sound = new THREE.PositionalAudio(listener);
+      sound.setBuffer(buffer);
+      sound.setRefDistance(4);
+      sound.setMaxDistance(18);
+      sound.setLoop(true);
+      sound.setVolume(volume);
+      anchor.add(sound);
+      scene.add(anchor);
+      return { anchor, sound };
+    });
+    void context.resume().then(() => {
+      if (!disposed) sounds.forEach(({ sound }) => sound.play());
+    }).catch(() => {
+      // The browser may block audio until a later user gesture.
+    });
+    return () => {
+      disposed = true;
+      sounds.forEach(({ anchor, sound }) => {
+        if (sound.isPlaying) sound.stop();
+        scene.remove(anchor);
+      });
+      camera.remove(listener);
+    };
+  }, [camera, enabled, scene]);
+  return null;
+}
 function WalkRig({
   tables,
   venue,
@@ -1338,7 +1465,7 @@ function WalkRig({
         Math.abs(z - stage[1]) < stageHalfDepth + 0.45
       ) &&
       tablePositions.every(
-        ({ point }) => Math.hypot(x - point[0], z - point[1]) > 1.55 * tableScale,
+        ({ point }) => Math.hypot(x - point[0], z - point[1]) > 1.85 * tableScale + 0.35,
       ),
     [stage, stageHalfWidth, stageHalfDepth, tablePositions, tableScale],
   );
@@ -1478,9 +1605,11 @@ function Scene({
   controls,
   walkControls,
   walkActive,
+  audioEnabled,
   onWalkLockChange,
   onAim,
   onLeader,
+  onAutoWalkComplete,
 }: {
   props: Props;
   low: boolean;
@@ -1490,9 +1619,11 @@ function Scene({
   controls: React.RefObject<OrbitControlsImpl | null>;
   walkControls: React.RefObject<PointerLockControlsImpl | null>;
   walkActive: boolean;
+  audioEnabled: boolean;
   onWalkLockChange: (locked: boolean) => void;
   onAim: (tableId: string | null) => void;
   onLeader: (p: [number, number] | null) => void;
+  onAutoWalkComplete: () => void;
 }) {
   const {
     tables,
@@ -1551,7 +1682,8 @@ function Scene({
         );
       }
     }
-    return Math.min(1, Math.max(0.58, closest / 3.05));
+    // Two chair rings span about 3.7 scaled units; leave a 1.2-unit passage.
+    return Math.min(1, Math.max(0.24, (closest - 1.2) / 3.7));
   }, [tables, world]);
   const seats = useMemo(
     () =>
@@ -1590,6 +1722,7 @@ function Scene({
     <>
       <color attach="background" args={[C.canvasBackdrop]} />
       <Lighting low={low} />
+      <SpatialHallAudio enabled={audioEnabled} />
       <Hall />
       <WallSconces low={low} />
       <Stage venue={venue} world={world} />
@@ -1643,7 +1776,7 @@ function Scene({
         seats={seats}
         visible={uncleRadar}
       />
-      <SelectedLeader focus={view === "walk" ? null : focus} onPosition={onLeader} />
+      <SelectedLeader focus={view === "walk" || view === "autowalk" ? null : focus} onPosition={onLeader} />
       {view === "walk" ? (
         <WalkRig
           tables={tables}
@@ -1656,6 +1789,8 @@ function Scene({
           onAim={onAim}
           onInspect={inspect}
         />
+      ) : view === "autowalk" ? (
+        <AutoWalkRig venue={venue} tables={tables} world={world} onComplete={onAutoWalkComplete} />
       ) : (
         <CameraRig view={view} focus={focus} controls={controls} />
       )}
@@ -1665,6 +1800,7 @@ function Scene({
 export function ThreeFloorMap(props: Props) {
   const [view, setView] = useState<View>("overview"),
     [low, setLow] = useState(false),
+    [audioEnabled, setAudioEnabled] = useState(false),
     [hover, setHover] = useState<string | null>(null),
     [walkLocked, setWalkLocked] = useState(false),
     [walkActive, setWalkActive] = useState(false),
@@ -1724,9 +1860,11 @@ export function ThreeFloorMap(props: Props) {
           controls={controls}
           walkControls={walkControls}
           walkActive={walkActive}
+          audioEnabled={audioEnabled}
           onWalkLockChange={setWalkLocked}
           onAim={setAimedTableId}
           onLeader={setLeader}
+          onAutoWalkComplete={() => setView("overview")}
         />
       </Canvas>
       {leader && (
@@ -1751,7 +1889,7 @@ export function ThreeFloorMap(props: Props) {
             onClick={() => changeView(v)}
             className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === v ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
           >
-            {v === "top" ? "Top view" : "Perspective"}
+            {v === "top" ? "Bird's-eye view" : "Perspective"}
           </button>
         ))}
         <button
@@ -1759,7 +1897,41 @@ export function ThreeFloorMap(props: Props) {
           onClick={() => changeView("walk")}
           className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "walk" ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
         >
-          Walk-through
+          First-person walk (WASD)
+        </button>
+        <button
+          type="button"
+          onClick={() => changeView("autowalk")}
+          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "autowalk" ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+        >
+          Auto-walk aisle
+        </button>
+        <select
+          aria-label="Fly to table"
+          value={view === "focus" ? props.selectedTableId ?? "" : ""}
+          onChange={(event) => {
+            if (!event.target.value) return;
+            props.onSelectTable(event.target.value);
+            changeView("focus");
+          }}
+          className="max-w-40 rounded-lg border border-[#d9cbb7] bg-[#fffaf1] px-2 py-1.5 font-semibold text-[#59493b]"
+        >
+          <option value="">Fly to table...</option>
+          {props.tables.map((table) => (
+            <option key={table.table_id} value={table.table_id}>
+              {table.table_id} · {table.zone}
+            </option>
+          ))}
+        </select>
+        <button
+          type="button"
+          aria-pressed={audioEnabled}
+          onClick={() => {
+            setAudioEnabled((enabled) => !enabled);
+          }}
+          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${audioEnabled ? "bg-[#248d88] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+        >
+          Spatial audio: {audioEnabled ? "On" : "Off"}
         </button>
         <button
           type="button"
@@ -1778,6 +1950,14 @@ export function ThreeFloorMap(props: Props) {
           Low quality
         </label>
       </div>
+      {view === "autowalk" && (
+        <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[#e5c995] bg-[#3d302c]/95 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+          <span>Touring the central aisle</span>
+          <button type="button" onClick={() => changeView("overview")} className="rounded-md border border-white/30 px-2 py-1 hover:bg-white/10">
+            Stop tour
+          </button>
+        </div>
+      )}
       {view === "walk" && (
         <>
           <div className="pointer-events-none absolute left-1/2 top-1/2 h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_5px_#000]" />

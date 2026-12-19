@@ -64,6 +64,7 @@ RESPONSE_BUDGET_SECONDS = 1.2
 
 ELDERLY_DRAUGHT_THRESHOLD = 0.35
 FAMILY_COHESION_BONUS = 150
+INITIAL_BALANCE_WEIGHT = 90
 REPAIR_FLEXIBLE_BONUS = 180
 REPAIR_FIXED_BONUS = 600
 WARMTH_WEIGHT_ELDERLY = 25
@@ -278,6 +279,7 @@ def _greedy_assignment(
         for a in tables
     ]
     units_left = [t.max_slot_units for t in tables]
+    guests_at_table = [0] * table_count
     wheelchair_left = [
         t.max_wheelchairs if t.wheelchair_accessible else -1 for t in tables
     ]
@@ -313,6 +315,7 @@ def _greedy_assignment(
         guest = guests[gi]
         assignment[gi] = ti
         units_left[ti] -= guest.seat_units
+        guests_at_table[ti] += 1
         if guest.needs_wheelchair:
             wheelchair_left[ti] -= 1
 
@@ -422,6 +425,9 @@ def _greedy_assignment(
                 if not conflicts_ok(pending, ti):
                     continue
                 score = sum(_soft_score(guests[m], table, mode) for m in pending)
+                if mode == "initial":
+                    count = guests_at_table[ti]
+                    score -= INITIAL_BALANCE_WEIGHT * ((count + len(pending)) ** 2 - count ** 2)
                 whole_candidates.append((score, ti))
         if whole_candidates:
             # Best soft score; best-fit tie-break to limit fragmentation.
@@ -450,6 +456,9 @@ def _greedy_assignment(
                     _soft_score(guest, table, mode)
                     + FAMILY_COHESION_BONUS * family_together
                 )
+                if mode == "initial":
+                    count = guests_at_table[ti]
+                    score -= INITIAL_BALANCE_WEIGHT * (2 * count + 1)
                 candidates.append((score, family_together, ti))
             if not candidates:
                 # Relax the uncle spacing for the hint only; CP-SAT still
@@ -678,8 +687,10 @@ def _sa_polish_initial(
     current = dict(initial_assignment)
     units_used = [0] * n_tables
     wc_used = [0] * n_tables
+    guest_counts = [0] * n_tables
     for gi, ti in current.items():
         units_used[ti] += guests[gi].seat_units
+        guest_counts[ti] += 1
         if guests[gi].needs_wheelchair:
             wc_used[ti] += 1
 
@@ -751,6 +762,7 @@ def _sa_polish_initial(
                 continue
 
             delta = soft_table[gi][new_ti] - soft_table[gi][old_ti]
+            delta += 2 * INITIAL_BALANCE_WEIGHT * (guest_counts[old_ti] - guest_counts[new_ti] - 1)
             for nb in cohesion_neighbors[gi]:
                 nb_ti = current[nb]
                 if nb_ti == new_ti:
@@ -762,6 +774,8 @@ def _sa_polish_initial(
                 current[gi] = new_ti
                 units_used[old_ti] -= g.seat_units
                 units_used[new_ti] += g.seat_units
+                guest_counts[old_ti] -= 1
+                guest_counts[new_ti] += 1
                 if g.needs_wheelchair:
                     wc_used[old_ti] -= 1
                     wc_used[new_ti] += 1
@@ -1151,7 +1165,9 @@ def _score_assignment(
 ) -> int:
     """Exact value of the SRS soft objective for a complete assignment."""
     score = 0
+    guest_counts = [0] * len(tables)
     for gi, guest in enumerate(guests):
+        guest_counts[assignment[gi]] += 1
         table = tables[assignment[gi]]
         if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
             score -= int(table.draught_risk * 500)
@@ -1174,6 +1190,8 @@ def _score_assignment(
         for left, right in zip(members, members[1:]):
             if assignment[left] == assignment[right]:
                 score += FAMILY_COHESION_BONUS
+    if mode == "initial":
+        score -= INITIAL_BALANCE_WEIGHT * sum(count * count for count in guest_counts)
     return score
 
 
