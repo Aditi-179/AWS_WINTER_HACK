@@ -91,6 +91,30 @@ def _build_initial_event_state(num_tables: int = 44, num_guests: int = 400) -> d
     }
 
 
+def _workflow_output(request: SolveRequest, result: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the previous assignments and pin targets needed by the explainer."""
+    if result["status"] != "FEASIBLE":
+        return {"solver_result": result}
+    prior = {g.guest_id: g.current_table_id for g in request.current_guests}
+    pins = {g.guest_id: g.current_table_id for g in request.current_guests if g.is_pinned}
+    delta = request.structured_delta or {}
+    for pin in delta.get("pin_guests") or []:
+        gid = pin.get("guest_id")
+        if gid in prior:
+            pins[gid] = pin.get("table_id") or prior[gid]
+    for gid in delta.get("unpin_guest_ids") or []:
+        pins.pop(gid, None)
+    return {
+        "request": {
+            "current_tables": [t.model_dump() for t in request.current_tables],
+            "override_options": request.override_options.model_dump(),
+            "prior_assignments": prior,
+            "pin_targets": pins,
+        },
+        "solver_result": result,
+    }
+
+
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     proxy = _is_proxy_event(event)
     if proxy and _is_init_request(event):
@@ -99,13 +123,20 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             num_tables = int(query.get("num_tables", 44))
             num_guests = int(query.get("num_guests", 400))
             return _proxy_response(200, _build_initial_event_state(num_tables, num_guests))
+        except TimeoutError as exc:
+            return _proxy_response(503, {"detail": str(exc)})
         except (TypeError, ValueError) as exc:
             return _proxy_response(422, {"detail": str(exc)})
     try:
-        payload = _extract_payload(event)
+        workflow = not proxy and "workflow_request" in event
+        payload = event["workflow_request"] if workflow else _extract_payload(event)
         request = SolveRequest.model_validate(payload)
         response = solve(request).model_dump(mode="json")
-    except Exception as exc:  # malformed contract -> actionable 400
+    except TimeoutError as exc:
+        if proxy:
+            return _proxy_response(503, {"detail": str(exc)})
+        raise
+    except (TypeError, ValueError) as exc:
         error = {
             "error": "INVALID_SOLVE_REQUEST",
             "detail": str(exc),
@@ -122,7 +153,7 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
 
     if proxy:
         return _proxy_response(200, response)
-    return response
+    return _workflow_output(request, response) if workflow else response
 
 
 # Lambda console default handler name.

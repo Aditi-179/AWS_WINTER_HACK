@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import math
 import random
-import threading
 import time
 from typing import Optional
 
+from ortools.graph.python import linear_sum_assignment
 from ortools.sat.python import cp_model
 
 try:  # Lambda package layout vs. local package layout
@@ -57,10 +57,12 @@ MAX_TIME_SECONDS = 3.0
 NUM_SEARCH_WORKERS = 2
 RANDOM_SEED = 42
 
-# NFR-1: keep the whole request under 3.0s. CP-SAT's cap stays at 3.0s; a
-# high-quality greedy hint is installed first, and this budget stops the
-# search once a solid incumbent is available (the cap remains the hard limit).
-RESPONSE_BUDGET_SECONDS = 1.2
+# Include model construction in each deadline and reserve time for verification.
+ARRIVAL_SECONDS = 0.09
+REPAIR_SECONDS = 0.22
+SMALL_MODEL_LIMIT = 240
+ANNEALING_ITERATIONS = 16_000
+SEARCH_SECONDS = MAX_TIME_SECONDS - 0.25
 
 ELDERLY_DRAUGHT_THRESHOLD = 0.35
 FAMILY_COHESION_BONUS = 150
@@ -217,13 +219,10 @@ def _seat_capacity_details(
 
 
 def _constraint_conflict_details(tables: list[Table], guests: list[Guest]) -> InfeasibleDetails:
-    required = sum(1 for g in guests if g.needs_wheelchair)
-    available = sum(
-        t.max_wheelchairs for t in tables if t.wheelchair_accessible
+    return InfeasibleDetails(
+        bottleneck="CONSTRAINT_CONFLICT", required=sum(g.seat_units for g in guests),
+        available=sum(t.max_slot_units for t in tables), options=[],
     )
-    details = _wheelchair_details(tables, required, available)
-    details.bottleneck = "CONSTRAINT_CONFLICT"
-    return details
 
 
 def _infeasible_response(
@@ -244,10 +243,18 @@ def _infeasible_response(
     )
 
 
-# ---------------------------------------------------------------------------
-# Greedy incumbent (installed as a CP-SAT hint; never used as the final answer
-# without CP-SAT + verifier)
-# ---------------------------------------------------------------------------
+def _partners(guests: list[Guest]) -> list[set[int]]:
+    index = {g.guest_id: i for i, g in enumerate(guests)}
+    adjacent = [set() for _ in guests]
+    for i, guest in enumerate(guests):
+        for other_id in guest.avoid_guest_ids:
+            j = index.get(other_id)
+            if j is not None and j != i:
+                adjacent[i].add(j)
+                adjacent[j].add(i)
+    return adjacent
+
+
 def _soft_score(guest: Guest, table: Table, mode: str) -> int:
     score = 0
     if guest.prefers_warmth:
@@ -264,12 +271,25 @@ def _soft_score(guest: Guest, table: Table, mode: str) -> int:
     return score
 
 
+def _initial_scores(guests: list[Guest], tables: list[Table]) -> list[list[int]]:
+    # Initial preferences have only four profiles. Share immutable score rows.
+    profiles = {}
+    rows = []
+    for guest in guests:
+        key = (guest.is_elderly, guest.prefers_warmth)
+        if key not in profiles:
+            profiles[key] = [_soft_score(guest, table, "initial") for table in tables]
+        rows.append(profiles[key])
+    return rows
+
+
 def _greedy_assignment(
-    guests: list[Guest], tables: list[Table], mode: str
+    guests: list[Guest], tables: list[Table], mode: str,
+    fixed: Optional[dict[int, int]] = None,
+    compact: bool = False,
 ) -> Optional[dict[int, int]]:
-    """Build a complete, mostly rule-compliant assignment for CP-SAT to improve."""
+    """Build a legal incumbent or return None if greedy placement gets stuck."""
     table_index = {t.table_id: ti for ti, t in enumerate(tables)}
-    table_count = len(tables)
     distances = [
         [
             math.hypot(a.x - b.x, a.y - b.y)
@@ -281,15 +301,9 @@ def _greedy_assignment(
     wheelchair_left = [
         t.max_wheelchairs if t.wheelchair_accessible else -1 for t in tables
     ]
-    partner_indices: dict[int, list[int]] = {}
-    guest_index = {g.guest_id: gi for gi, g in enumerate(guests)}
-    for gi, guest in enumerate(guests):
-        partner_indices[gi] = [
-            guest_index[other]
-            for other in guest.avoid_guest_ids
-            if other in guest_index and guest_index[other] != gi
-        ]
+    partner_indices = _partners(guests)
 
+    scores = _initial_scores(guests, tables) if mode == "initial" else None
     assignment: dict[int, int] = {}
     family_members: dict[str, list[int]] = {}
     for gi, guest in enumerate(guests):
@@ -303,7 +317,9 @@ def _greedy_assignment(
 
     def conflicts_ok(members: list[int], ti: int) -> bool:
         for gi in members:
-            for partner in partner_indices.get(gi, []):
+            for partner in partner_indices[gi]:
+                if partner in members:
+                    return False
                 if partner in assignment:
                     if distances[ti][assignment[partner]] < CONFLICT_MIN_DISTANCE:
                         return False
@@ -316,12 +332,18 @@ def _greedy_assignment(
         if guest.needs_wheelchair:
             wheelchair_left[ti] -= 1
 
+    for gi, ti in (fixed or {}).items():
+        place(gi, ti)
+
     # Repair mode, step 1: pinned guests cannot move.
     pinned = [gi for gi, g in enumerate(guests) if g.is_pinned and g.current_table_id]
     for gi in pinned:
+        if gi in assignment:
+            continue
         ti = table_index.get(guests[gi].current_table_id or "")
-        if ti is not None and can_place(gi, ti):
-            place(gi, ti)
+        if ti is None or not can_place(gi, ti) or not conflicts_ok([gi], ti):
+            return None
+        place(gi, ti)
 
     # Repair mode, step 2: keep every other existing guest where they are.
     if mode == "repair":
@@ -330,7 +352,7 @@ def _greedy_assignment(
             if gi in assignment or not guest.current_table_id:
                 continue
             ti = table_index.get(guest.current_table_id)
-            if ti is not None and can_place(gi, ti):
+            if ti is not None and can_place(gi, ti) and conflicts_ok([gi], ti):
                 place(gi, ti)
 
     # Repair mode, step 3: reserve accessible room for newly arrived
@@ -421,18 +443,26 @@ def _greedy_assignment(
                         continue
                 if not conflicts_ok(pending, ti):
                     continue
-                score = sum(_soft_score(guests[m], table, mode) for m in pending)
+                score = (sum(scores[m][ti] for m in pending) if scores is not None
+                         else sum(_soft_score(guests[m], table, mode) for m in pending))
                 whole_candidates.append((score, ti))
         if whole_candidates:
             # Best soft score; best-fit tie-break to limit fragmentation.
             score, ti = max(
                 whole_candidates,
-                key=lambda item: (item[0], -units_left[item[1]], -item[1]),
+                key=lambda item: (
+                    -units_left[item[1]] if compact else 0,
+                    item[0], -units_left[item[1]], -item[1],
+                ),
             )
             for m in pending:
                 place(m, ti)
             continue
 
+        family_counts = [0] * len(tables)
+        for member in members:
+            if member in assignment:
+                family_counts[assignment[member]] += 1
         for gi in pending:
             guest = guests[gi]
             candidates: list[tuple[int, int, int]] = []
@@ -441,22 +471,10 @@ def _greedy_assignment(
                     continue
                 if not conflicts_ok([gi], ti):
                     continue
-                family_together = sum(
-                    1
-                    for m in family_members[guest.family_id]
-                    if assignment.get(m) == ti
-                )
-                score = (
-                    _soft_score(guest, table, mode)
-                    + FAMILY_COHESION_BONUS * family_together
-                )
+                family_together = family_counts[ti]
+                score = (scores[gi][ti] if scores is not None else _soft_score(guest, table, mode))
+                score += FAMILY_COHESION_BONUS * family_together
                 candidates.append((score, family_together, ti))
-            if not candidates:
-                # Relax the uncle spacing for the hint only; CP-SAT still
-                # enforces the hard rule in the real model.
-                for ti in range(table_count):
-                    if can_place(gi, ti):
-                        candidates.append((0, 0, ti))
             if not candidates:
                 return None
             _, _, ti = max(
@@ -464,6 +482,7 @@ def _greedy_assignment(
                 key=lambda item: (item[0], item[1], -units_left[item[2]], -item[2]),
             )
             place(gi, ti)
+            family_counts[ti] += 1
 
     if len(assignment) != len(guests):
         return None
@@ -499,6 +518,7 @@ def _allowed_tables_for_guest(
                 tables[cur_ti].wheelchair_accessible and tables[cur_ti].max_wheelchairs > 0
             ):
                 return [cur_ti]
+        return []
 
     if guest.needs_wheelchair:
         return [
@@ -515,7 +535,13 @@ def _build_model(
     tables: list[Table],
     mode: str,
     locked_guest_ids: Optional[set[str]] = None,
+    feasibility_only: bool = False,
+    deadline: float = math.inf,
 ) -> tuple[cp_model.CpModel, dict[tuple[int, int], cp_model.IntVar], list]:
+    def check_budget() -> None:
+        if time.perf_counter() >= deadline:
+            raise TimeoutError("Model construction exceeded search budget")
+
     model = cp_model.CpModel()
     table_index = {t.table_id: ti for ti, t in enumerate(tables)}
     locked = locked_guest_ids or set()
@@ -556,10 +582,26 @@ def _build_model(
             else:
                 conflict_pairs.append((u, v))
 
+    # Remove slots already consumed by fixed guests before building Booleans.
+    free_units = [t.max_slot_units for t in tables]
+    free_wheels = [t.max_wheelchairs for t in tables]
+    for guest, allowed in zip(guests, guest_allowed):
+        if len(allowed) == 1:
+            free_units[allowed[0]] -= guest.seat_units
+            free_wheels[allowed[0]] -= int(guest.needs_wheelchair)
+    for gi, allowed in enumerate(guest_allowed):
+        if len(allowed) > 1:
+            g = guests[gi]
+            guest_allowed[gi] = [
+                t for t in allowed if free_units[t] >= g.seat_units
+                and (not g.needs_wheelchair or free_wheels[t] > 0)
+            ]
+
     x: dict[tuple[int, int], cp_model.IntVar] = {}
     table_guests: list[list[int]] = [[] for _ in range(len(tables))]
 
     for gi, guest in enumerate(guests):
+        check_budget()
         allowed = guest_allowed[gi]
         if not allowed:
             # Domain wiped out by conflict pruning -> force infeasible immediately.
@@ -596,25 +638,19 @@ def _build_model(
 
     # Hard constraint: feuding uncles where both sides still have >1 table choice.
     for u, v in conflict_pairs:
+        check_budget()
         for t1, t2 in bad_pairs:
             if (u, t1) in x and (v, t2) in x:
                 model.AddBoolOr([x[(u, t1)].Not(), x[(v, t2)].Not()])
 
-    # --- Soft objective (LinearExpr.WeightedSum for fast C++ construction) ---
+    if feasibility_only:
+        return model, x, []
     obj_vars: list[cp_model.IntVar] = []
     obj_coeffs: list[int] = []
     same_vars: list[tuple[int, int, int, cp_model.IntVar]] = []
     for gi, guest in enumerate(guests):
         for ti in guest_allowed[gi]:
-            table = tables[ti]
-            coeff = 0
-            if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
-                coeff -= int(table.draught_risk * 500)
-            if guest.prefers_warmth:
-                weight = (
-                    WARMTH_WEIGHT_ELDERLY if guest.is_elderly else WARMTH_WEIGHT_OTHER
-                )
-                coeff += int(table.warmth_score * weight)
+            coeff = _soft_score(guest, tables[ti], mode)
             if coeff != 0:
                 obj_vars.append(x[(gi, ti)])
                 obj_coeffs.append(coeff)
@@ -625,10 +661,17 @@ def _build_model(
         families.setdefault(guest.family_id, []).append(gi)
     for members in families.values():
         for left, right in zip(members, members[1:]):
+            check_budget()
             shared_tables = [
                 ti for ti in guest_allowed[left] if (right, ti) in x
             ]
             for ti in shared_tables:
+                if len(guest_allowed[left]) == 1 or len(guest_allowed[right]) == 1:
+                    # A fixed neighbor turns this pair reward into a unary term.
+                    free = right if len(guest_allowed[left]) == 1 else left
+                    obj_vars.append(x[free, ti])
+                    obj_coeffs.append(FAMILY_COHESION_BONUS)
+                    continue
                 same = model.NewBoolVar("")
                 model.Add(same <= x[(left, ti)])
                 model.Add(same <= x[(right, ti)])
@@ -636,26 +679,12 @@ def _build_model(
                 obj_coeffs.append(FAMILY_COHESION_BONUS)
                 same_vars.append((left, right, ti, same))
 
-    # Repair stability (mode == repair), pinned guests excluded.
-    if mode == "repair":
-        for gi, guest in enumerate(guests):
-            if guest.is_pinned or not guest.current_table_id:
-                continue
-            ti = table_index.get(guest.current_table_id)
-            if ti is None or (gi, ti) not in x:
-                continue
-            bonus = (
-                REPAIR_FLEXIBLE_BONUS if guest.is_flexible else REPAIR_FIXED_BONUS
-            )
-            obj_vars.append(x[(gi, ti)])
-            obj_coeffs.append(bonus)
-
     model.Maximize(cp_model.LinearExpr.WeightedSum(obj_vars, obj_coeffs))
     return model, x, same_vars
 
 
 # ---------------------------------------------------------------------------
-# Public entrypoint
+# Local improvement
 # ---------------------------------------------------------------------------
 def _sa_polish_initial(
     guests: list[Guest],
@@ -686,16 +715,7 @@ def _sa_polish_initial(
     distances = [
         [math.hypot(a.x - b.x, a.y - b.y) for b in tables] for a in tables
     ]
-    guest_index = {g.guest_id: gi for gi, g in enumerate(guests)}
-    partners: list[list[int]] = [
-        [
-            guest_index[oid]
-            for oid in g.avoid_guest_ids
-            if oid in guest_index and guest_index[oid] != gi
-        ]
-        for gi, g in enumerate(guests)
-    ]
-
+    partners = _partners(guests)
     # Precompute consecutive family neighbors for O(1) cohesion delta
     families: dict[str, list[int]] = {}
     for gi, g in enumerate(guests):
@@ -706,9 +726,7 @@ def _sa_polish_initial(
             cohesion_neighbors[left].append(right)
             cohesion_neighbors[right].append(left)
 
-    soft_table = [
-        [_soft_score(g, t, "initial") for t in tables] for g in guests
-    ]
+    soft_table = _initial_scores(guests, tables)
     movable = [gi for gi, g in enumerate(guests) if not g.is_pinned]
     if not movable:
         return current
@@ -736,7 +754,9 @@ def _sa_polish_initial(
 
     deadline = time.perf_counter() + budget_seconds
     temp = 120.0
-    while time.perf_counter() < deadline:
+    for iteration in range(ANNEALING_ITERATIONS):
+        if iteration % 256 == 0 and time.perf_counter() >= deadline:
+            break
         if rng.random() < 0.4:
             # Relocate 1 guest to another table
             gi = rng.choice(movable)
@@ -795,7 +815,9 @@ def _sa_polish_initial(
                 - soft_table[g2][t2]
             )
             for nb in cohesion_neighbors[g1]:
-                nb_ti = t1 if nb == g2 else current[nb]
+                if nb == g2:  # Swapping family neighbors preserves their equality.
+                    continue
+                nb_ti = current[nb]
                 if nb_ti == t2:
                     delta += FAMILY_COHESION_BONUS
                 if nb_ti == t1:
@@ -825,57 +847,107 @@ def _sa_polish_initial(
     return best
 
 
-def _run_cpsat(
-    guests: list[Guest],
-    tables: list[Table],
-    mode: str,
-    hint: Optional[dict[int, int]],
-    started: float,
-    locked_guest_ids: Optional[set[str]] = None,
-    use_presolve: bool = False,
-) -> Optional[dict[int, int]]:
-    model, x, same_vars = _build_model(
-        guests, tables, mode, locked_guest_ids=locked_guest_ids
-    )
+def _match_tables(guests: list[Guest], tables: list[Table],
+                  assignment: dict[int, int]) -> dict[int, int]:
+    """Optimize table locations exactly for a fixed partition of guests.
 
-    if hint is not None:
-        locked = locked_guest_ids or set()
-        for gi, ti in hint.items():
-            guest = guests[gi]
-            if guest.is_pinned or guest.guest_id in locked:
+    Freeze tables involved in pins or conflicts. A permutation of the remaining
+    groups preserves every family edge. Costs only depend on the destination.
+    """
+    scores = _initial_scores(guests, tables)
+    groups = [[] for _ in tables]
+    fixed = set()
+    partners = _partners(guests)
+    for i, t in assignment.items():
+        groups[t].append(i)
+        if partners[i] or guests[i].is_pinned:
+            fixed.add(t)
+    free = [i for i in range(len(tables)) if i not in fixed]
+    if len(free) < 2:
+        return assignment
+    matching = linear_sum_assignment.SimpleLinearSumAssignment()
+    # Break exact ties in favor of keeping room for an accessible walk-in family.
+    # Even the sum of all tie bonuses is smaller than one preference point.
+    weight = 1 + sum(t.max_slot_units ** 2 for t in tables)
+    for row, src in enumerate(free):
+        group = groups[src]
+        units = sum(guests[i].seat_units for i in group)
+        wheels = sum(guests[i].needs_wheelchair for i in group)
+        for col, dest in enumerate(free):
+            table = tables[dest]
+            if units > table.max_slot_units:
                 continue
-            if (gi, ti) in x:
-                model.AddHint(x[(gi, ti)], 1)
-        for left, right, ti, same in same_vars:
-            model.AddHint(
-                same, 1 if hint[left] == ti and hint[right] == ti else 0
-            )
+            if wheels and (not table.wheelchair_accessible or wheels > table.max_wheelchairs):
+                continue
+            value = sum(scores[i][dest] for i in group)
+            space = table.max_slot_units - units
+            reserve = space ** 2 if table.wheelchair_accessible and wheels < table.max_wheelchairs else 0
+            matching.add_arc_with_cost(row, col, -value * weight - reserve)
+    if matching.solve() != matching.OPTIMAL:
+        return assignment
+    permutation = {src: free[matching.right_mate(i)] for i, src in enumerate(free)}
+    return {i: permutation.get(t, t) for i, t in assignment.items()}
 
-    remaining = started + RESPONSE_BUDGET_SECONDS - time.perf_counter()
-    if remaining <= 0.1:
-        return None
+
+def _run_cpsat(
+    guests: list[Guest], tables: list[Table], mode: str, deadline: float,
+    hint: Optional[dict[int, int]] = None,
+    locked: Optional[set[str]] = None, feasibility_only: bool = False,
+) -> tuple[int, Optional[dict[int, int]]]:
+    if time.perf_counter() >= deadline:
+        return cp_model.UNKNOWN, None
+    try:
+        model, x, same_vars = _build_model(
+            guests, tables, mode, locked, feasibility_only, deadline
+        )
+    except TimeoutError:
+        return cp_model.UNKNOWN, None
+    if hint is not None:
+        # Singleton domains share a constant. Hint each nonconstant only once.
+        constant = model.NewConstant(1).Index()
+        for (gi, ti), var in x.items():
+            if var.Index() != constant:
+                model.AddHint(var, int(hint[gi] == ti))
+        for left, right, ti, same in same_vars:
+            model.AddHint(same, int(hint[left] == ti == hint[right]))
+
+    remaining = deadline - time.perf_counter()
+    if remaining <= 0:
+        return cp_model.UNKNOWN, None
     solver = cp_model.CpSolver()
-    solver.parameters.max_time_in_seconds = min(MAX_TIME_SECONDS, max(0.25, remaining))
+    solver.parameters.max_time_in_seconds = remaining
     solver.parameters.num_search_workers = NUM_SEARCH_WORKERS
     solver.parameters.random_seed = RANDOM_SEED
-    solver.parameters.log_search_progress = False
-    solver.parameters.cp_model_presolve = use_presolve
-    solver.parameters.linearization_level = 1 if use_presolve else 0
-
-    stop_timer = threading.Timer(remaining, solver.StopSearch)
-    stop_timer.daemon = True
-    stop_timer.start()
-    try:
-        status = solver.Solve(model)
-    finally:
-        stop_timer.cancel()
-
+    status = solver.Solve(model)
+    if status == cp_model.MODEL_INVALID:
+        raise RuntimeError(model.Validate() or solver.ResponseStats())
     if status not in (cp_model.OPTIMAL, cp_model.FEASIBLE):
+        return status, None
+    return status, {gi: ti for (gi, ti), var in x.items() if solver.Value(var)}
+
+
+def _recover(guests: list[Guest], tables: list[Table], mode: str,
+             deadline: float) -> Optional[dict[int, int]]:
+    """Exact feasibility reduction after checking aggregate capacity.
+
+    Only pinned guests, conflict endpoints and wheelchairs constrain placement.
+    Everyone else takes one interchangeable unit. Any feasible core extends to
+    a complete plan by filling remaining units, even at full occupancy.
+    """
+    partners = _partners(guests)
+    core = [i for i, g in enumerate(guests)
+            if g.needs_wheelchair or partners[i] or (g.is_pinned and g.current_table_id)]
+    status, solution = _run_cpsat([guests[i] for i in core], tables, mode,
+                                  deadline, feasibility_only=True)
+    if status == cp_model.INFEASIBLE:
         return None
-    return {
-        gi: next(ti for ti in range(len(tables)) if (gi, ti) in x and solver.Value(x[(gi, ti)]) == 1)
-        for gi in range(len(guests))
-    }
+    if solution is None:
+        raise TimeoutError("Search timed out before feasibility was established. Retry the request.")
+    fixed = {core[i]: t for i, t in solution.items()}
+    extended = _greedy_assignment(guests, tables, mode, fixed)
+    if extended is None:
+        raise RuntimeError("Failed to extend a feasible seating core")
+    return extended
 
 
 def _local_repair_locked_guests(
@@ -939,43 +1011,25 @@ def _local_repair_locked_guests(
     return locked
 
 
-def _repair_locked_guests(
-    guests: list[Guest], tables: list[Table], overrides: Optional[OverrideOptions]
-) -> set[str]:
-    """In repair mode, lock non-flexible, non-conflicting existing guests for fast optimality."""
-    table_by_id = {t.table_id: t for t in tables}
-    overridden_tables = set(overrides.convert_tables_for_wheelchair if overrides else []) | set(
-        overrides.double_wheelchair_tables if overrides else []
-    )
-    locked: set[str] = set()
-    for g in guests:
-        if not g.current_table_id or g.current_table_id not in table_by_id:
-            continue
-        if g.is_flexible or g.avoid_guest_ids:
-            continue
-        if g.current_table_id in overridden_tables:
-            continue
-        t = table_by_id[g.current_table_id]
-        if g.is_elderly and t.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
-            continue
-        locked.add(g.guest_id)
-    return locked
-
-
 def solve(request: SolveRequest) -> SolveResponse:
     started = time.perf_counter()
 
     tables = apply_override_options(request.current_tables, request.override_options)
-    guests = [g.model_copy(deep=True) for g in request.current_guests]
+    guests = request.current_guests
     if request.structured_delta:
         guests = apply_structured_delta(guests, request.structured_delta)
 
+    if len({g.guest_id for g in guests}) != len(guests):
+        raise ValueError("Duplicate guest IDs")
+    if len({t.table_id for t in tables}) != len(tables):
+        raise ValueError("Duplicate table IDs")
     original_assignments = {g.guest_id: g.current_table_id for g in guests}
 
     # Fast, exact infeasibility diagnoses (avoid burning the whole 3s budget).
     wheelchair_guests = [g for g in guests if g.needs_wheelchair]
     wheelchair_capacity = sum(
-        t.max_wheelchairs for t in tables if t.wheelchair_accessible
+        min(t.max_wheelchairs, t.max_slot_units // 2)
+        for t in tables if t.wheelchair_accessible
     )
     if len(wheelchair_guests) > wheelchair_capacity:
         details = _wheelchair_details(
@@ -997,72 +1051,51 @@ def solve(request: SolveRequest) -> SolveResponse:
         )
         explanation = (
             f"Cannot seat these guests: {total_units} seat-units needed but the "
-            f"hall's 44 tables hold {total_capacity}. Choose a seating trade-off."
+            f"hall's {len(tables)} tables hold {total_capacity}. Choose a seating trade-off."
         )
         return _infeasible_response(started, explanation, details, guests)
 
+    deadline = started + SEARCH_SECONDS
     hint = _greedy_assignment(guests, tables, request.mode)
-    candidates: list[dict[int, int]] = []
+    candidates = []
     if hint is not None:
-        candidates.append(hint)  # verified greedy incumbent
+        candidates.append(hint)
 
-    solved_assignment: Optional[dict[int, int]] = None
-    if request.mode == "initial" and hint is not None:
-        # Polish greedy hint with 150ms feasible-preserving Simulated Annealing
-        # (never violates hard rules, boosts warmth & family cohesion scores).
-        solved_assignment = _sa_polish_initial(guests, tables, hint, budget_seconds=0.15)
-    elif request.mode == "repair":
-        # Pass 1: tight local neighborhood with presolve (sub-100ms when feasible)
-        local_locked = _local_repair_locked_guests(
+    # Search small cases globally. For larger repairs, optimize a neighborhood
+    # while retaining the verified fallback if the restricted model times out.
+    small = len(guests) * len(tables) <= SMALL_MODEL_LIMIT
+    if small or (request.mode == "repair" and hint is not None):
+        locked = set() if small else _local_repair_locked_guests(
             guests, tables, request.override_options
         )
-        if local_locked:
-            solved_assignment = _run_cpsat(
-                guests,
-                tables,
-                request.mode,
-                hint,
-                started,
-                locked_guest_ids=local_locked,
-                use_presolve=True,
-            )
-
-        # Pass 2: unlock all flexible guests across the hall
-        if solved_assignment is None:
-            locked = _repair_locked_guests(guests, tables, request.override_options)
-            if locked:
-                solved_assignment = _run_cpsat(
-                    guests,
-                    tables,
-                    request.mode,
-                    hint,
-                    started,
-                    locked_guest_ids=locked,
-                    use_presolve=False,
+        if hint is not None:
+            locked = {guests[i].guest_id for i, ti in hint.items()
+                      if guests[i].guest_id in locked
+                      and guests[i].current_table_id == tables[ti].table_id}
+        # First optimize the arrivals with the incumbent's existing seats fixed.
+        # This small problem can often be solved to optimality in milliseconds.
+        if not small and hint and any(not g.current_table_id for g in guests):
+            stable = {g.guest_id for i, g in enumerate(guests)
+                      if g.current_table_id == tables[hint[i]].table_id}
+            if stable != locked:
+                _, arrivals = _run_cpsat(
+                    guests, tables, request.mode, min(deadline, started + ARRIVAL_SECONDS),
+                    hint, stable,
                 )
-
-    if solved_assignment is None:
-        solved_assignment = _run_cpsat(
-            guests,
-            tables,
-            request.mode,
-            hint,
-            started,
-            locked_guest_ids=None,
-            use_presolve=False,
-        )
-
-    if solved_assignment is not None:
-        candidates.append(solved_assignment)
-
-    if not candidates:
-        details = _constraint_conflict_details(tables, guests)
-        explanation = (
-            "No rule-compliant seating exists for this request. The conflict is "
-            "caused by the current hard constraints (wheelchair slots, pinned "
-            "guests, feuding pairs, or table capacity)."
-        )
-        return _infeasible_response(started, explanation, details, guests)
+                if arrivals is not None:
+                    candidates.append(arrivals)
+                    hint = arrivals
+        _, improved = _run_cpsat(guests, tables, request.mode,
+                                  min(deadline, started + REPAIR_SECONDS), hint, locked)
+        if improved is not None:
+            candidates.append(improved)
+    elif hint is not None:
+        polished = _sa_polish_initial(guests, tables, hint)
+        candidates.insert(0, _match_tables(guests, tables, polished))
+        candidates.append(polished)
+        packed = _greedy_assignment(guests, tables, request.mode, compact=True)
+        if packed is not None and packed != hint:
+            candidates.append(_match_tables(guests, tables, packed))
 
     # Pick the best candidate that the independent verifier accepts.
     candidates.sort(
@@ -1071,35 +1104,21 @@ def solve(request: SolveRequest) -> SolveResponse:
         ),
         reverse=True,
     )
-    chosen_assignment: Optional[dict[int, int]] = None
-    chosen_updated: list[Guest] = []
-    chosen_moved: list[MovedGuest] = []
-    chosen_stability = 100.0
-    chosen_moved_count = 0
-    chosen_score = 0
     for assignment in candidates:
-        updated, moved, stability, moved_count = _materialise(
-            guests, tables, assignment
-        )
-        if verify(tables, updated, original_assignments).ok:
-            chosen_assignment = assignment
-            chosen_updated = updated
-            chosen_moved = moved
-            chosen_stability = stability
-            chosen_moved_count = moved_count
-            chosen_score = _score_assignment(
-                guests, tables, assignment, request.mode
-            )
+        plan = _materialise(guests, tables, assignment)
+        if verify(tables, plan[0], original_assignments).ok:
             break
-
-    if chosen_assignment is None:
-        details = _constraint_conflict_details(tables, guests)
-        return _infeasible_response(
-            started,
-            "No verifier-safe seating plan could be produced for this request.",
-            details,
-            guests,
-        )
+    else:
+        assignment = _recover(guests, tables, request.mode, deadline)
+        if assignment is None:
+            return _infeasible_response(
+                started, "No seating satisfies the pinned tables, accessibility, "
+                "capacity and conflict distances together.",
+                _constraint_conflict_details(tables, guests), guests,
+            )
+        plan = _materialise(guests, tables, assignment)
+    chosen_updated, chosen_moved, chosen_stability, chosen_moved_count = plan
+    chosen_score = _score_assignment(guests, tables, assignment, request.mode)
 
     # Independent verifier: raises if any hard constraint is broken.
     assert_valid(tables, chosen_updated, original_assignments)
@@ -1150,23 +1169,8 @@ def _score_assignment(
     mode: str,
 ) -> int:
     """Exact value of the SRS soft objective for a complete assignment."""
-    score = 0
-    for gi, guest in enumerate(guests):
-        table = tables[assignment[gi]]
-        if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
-            score -= int(table.draught_risk * 500)
-        if guest.prefers_warmth:
-            weight = (
-                WARMTH_WEIGHT_ELDERLY if guest.is_elderly else WARMTH_WEIGHT_OTHER
-            )
-            score += int(table.warmth_score * weight)
-        if (
-            mode == "repair"
-            and not guest.is_pinned
-            and guest.current_table_id == table.table_id
-        ):
-            score += REPAIR_FLEXIBLE_BONUS if guest.is_flexible else REPAIR_FIXED_BONUS
-
+    score = sum(_soft_score(g, tables[assignment[i]], mode)
+                for i, g in enumerate(guests))
     families: dict[str, list[int]] = {}
     for gi, guest in enumerate(guests):
         families.setdefault(guest.family_id, []).append(gi)

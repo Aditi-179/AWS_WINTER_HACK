@@ -191,11 +191,21 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
     )
     prior_guests = request.get("current_guests") or []
     updated_guests = solver_result.get("updated_guests") or []
+    pin_reference = prior_guests
+    if "prior_assignments" in request:
+        prior_guests = [
+            {"guest_id": gid, "current_table_id": tid}
+            for gid, tid in request["prior_assignments"].items()
+        ]
+        pin_reference = [
+            {"guest_id": gid, "current_table_id": tid, "is_pinned": True}
+            for gid, tid in request["pin_targets"].items()
+        ]
 
     verified, violations = verify_seating(
         tables=tables,
         guests=updated_guests,
-        prior_guests=prior_guests,
+        prior_guests=pin_reference,
     )
 
     moved_guests = solver_result.get("moved_guests")
