@@ -49,6 +49,7 @@ export function Workspace({
     plan: Plan;
     changes: ReturnType<typeof setupChanges>;
   }>();
+  const [newCount, setNewCount] = useState("44");
   const [source, setSource] = useState(event.latest),
     [reset, setReset] = useState(0);
   const confirmation = useRef<HTMLDialogElement>(null),
@@ -95,6 +96,7 @@ export function Workspace({
       guests: p.guests,
       venue: p.venue,
       source: p.version,
+      importName: p.importName,
     });
   }
   async function rebuild(n: number) {
@@ -504,9 +506,17 @@ export function Workspace({
                           required
                           min={4}
                           max={80}
-                          defaultValue={44}
+                          value={newCount}
+                          onChange={(e) => setNewCount(e.target.value)}
                         />
                       </label>
+                      <p role="status">
+                        {Number.isInteger(+newCount) &&
+                        +newCount >= 4 &&
+                        +newCount <= 80
+                          ? +newCount * 10 + " seat units · 10 per table"
+                          : "Enter 4 to 80 tables."}
+                      </p>
                       <button className="primary">New custom</button>
                     </form>
                   </section>
@@ -544,7 +554,7 @@ export function Workspace({
                   change={update}
                   saved={(previous ?? latest)?.guests}
                   generate={() => solve(empty)}
-                  resize={rebuild}
+                  savedName={(previous ?? latest)?.importName}
                   manual={() => setManual(true)}
                 />
               </>

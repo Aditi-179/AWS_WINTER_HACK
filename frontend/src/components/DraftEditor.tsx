@@ -1,30 +1,104 @@
-import { useState } from "react";
-import { GuestImport, Totals } from "./GuestUploadModal";
-import { capacity, spaces, reviewSetup, seatingSetup } from "@/lib/roster";
+import { useState, useRef, useLayoutEffect, useMemo } from "react";
+import { layout } from "@/lib/eventStore";
+import { CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
+import { GuestImport } from "./GuestUploadModal";
+import {
+  capacity,
+  spaces,
+  reviewSetup,
+  seatingSetup,
+  units,
+} from "@/lib/roster";
 import type { EventState, Guest, Table } from "@/types/seating";
 
-export type Draft = EventState & { source: number | null };
+export type Draft = EventState & { source: number | null; importName?: string };
 export function DraftEditor({
   draft,
   change,
   saved,
   generate,
-  resize,
+  savedName,
   manual,
 }: {
   draft: Draft;
   change: (d: Draft) => void;
   saved?: Guest[];
   generate: () => void;
-  resize: (n: number) => void;
+  savedName?: string;
   manual: () => void;
 }) {
   const [assignments, showAssignments] = useState(false);
   const [checked, setChecked] = useState<Draft>(),
     [pending, setPending] = useState(false);
   const { guests, tables } = draft;
-  const { errors, warnings } = reviewSetup(guests, tables);
+  const [count, setCount] = useState(String(tables.length));
+  const [loading, setLoading] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [search, setSearch] = useState("");
+  const latest = useRef(draft);
+  const request = useRef(0);
+  useLayoutEffect(() => {
+    latest.current = draft;
+  }, [draft]);
+  useLayoutEffect(
+    () => () => {
+      request.current++;
+    },
+    [],
+  );
+  const n = Number(count);
+  const invalid = !Number.isInteger(n) || n < 4 || n > 80;
+  const dirty = n !== tables.length;
+  const blocked = dirty || loading || pending;
+  const { errors, warnings } = useMemo(
+    () => reviewSetup(guests, tables),
+    [guests, tables],
+  );
   const setup = seatingSetup(tables, guests);
+  const uniform = tables.every(
+    (t) => t.max_slot_units === tables[0].max_slot_units,
+  );
+  const ready = checked === draft && !blocked && !errors.length;
+  const obsolete = (g: Guest) =>
+    !!g.current_table_id &&
+    !tables.some((t) => t.table_id === g.current_table_id);
+  const releasable = guests.filter((g) => obsolete(g) && !g.is_pinned);
+  async function resize() {
+    if (invalid || !dirty || loading) return;
+    const id = ++request.current;
+    setLoading(true);
+    setLoadError("");
+    try {
+      const hall = await layout(n);
+      if (id !== request.current) return;
+      const current = latest.current;
+      const byId = new Map(current.tables.map((t) => [t.table_id, t]));
+      const common = current.tables.every(
+        (t) => t.max_slot_units === current.tables[0].max_slot_units,
+      );
+      const resized = hall.tables.map((t) => {
+        const old = byId.get(t.table_id);
+        // Coordinates and comfort scores come from the rebuilt hall.
+        return {
+          ...t,
+          max_slot_units:
+            old?.max_slot_units ??
+            (common ? current.tables[0].max_slot_units : t.max_slot_units),
+          max_wheelchairs: old?.max_wheelchairs ?? t.max_wheelchairs,
+          wheelchair_accessible:
+            old?.wheelchair_accessible ?? t.wheelchair_accessible,
+        };
+      });
+      change({ ...current, ...hall, tables: resized });
+    } catch {
+      if (id === request.current)
+        setLoadError(
+          "Could not update the hall. Your existing layout is still available.",
+        );
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  }
   const setTables = (tables: Table[]) => change({ ...draft, tables });
   const roster = (guests: Guest[]) => change({ ...draft, guests });
   return (
@@ -32,70 +106,91 @@ export function DraftEditor({
       <div className="columns">
         <section id="hall">
           <h3>Banquet hall</h3>
-          <p>
-            {tables.length} tables · {capacity(tables)} seat units ·{" "}
-            {spaces(tables)} accessible positions
-          </p>
-          {guests.length > 0 && setup.wheelchairs <= spaces(tables) && (
-            <p
-              className="rounded-lg bg-[var(--sky-light)] p-3"
-              aria-live="polite"
-            >
-              <b>
-                {setup.wheelchairs} wheelchair spaces in use · {setup.standard}{" "}
-                regular chairs
-              </b>
-              <br />
-              Each wheelchair uses two seat units.{" "}
-              {setup.returned > 0 &&
-                `${setup.returned / 2} unused wheelchair positions allow ${setup.returned} of those regular chairs.`}
-            </p>
-          )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              resize(Number(new FormData(e.currentTarget).get("count")));
-            }}
-          >
+          <div className="hall-stats" role="status">
+            <strong>
+              {loading ? "Updating hall…" : tables.length + " tables"}
+            </strong>
+            <span>{capacity(tables)} seat units</span>
+            <span>{spaces(tables)} wheelchair spaces</span>
+          </div>
+          <div className="hall-fields">
             <label>
-              Table count (4–80)
+              Tables (4–80)
               <input
-                key={tables.length}
                 name="count"
                 type="number"
-                min="4"
-                max="80"
-                defaultValue={tables.length}
+                min={4}
+                max={80}
                 required
+                value={count}
+                aria-invalid={invalid}
+                aria-describedby="hall-help"
+                onChange={(e) => {
+                  request.current++;
+                  setLoading(false);
+                  setLoadError("");
+                  setCount(e.target.value);
+                  setChecked(undefined);
+                }}
+                onBlur={() => void resize()}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    e.currentTarget.blur();
+                  }
+                }}
               />
             </label>
-            <button>Rebuild layout</button>{" "}
-            <small>Restores standard table settings. Keeps guests.</small>
-          </form>
-          <label>
-            Seat units per table
-            <input
-              type="number"
-              min="1"
-              max="20"
-              value={
-                tables.every(
-                  (t) => t.max_slot_units === tables[0].max_slot_units,
-                )
-                  ? tables[0].max_slot_units
-                  : ""
-              }
-              placeholder="Mixed capacities"
-              onChange={(e) =>
-                setTables(
-                  tables.map((t) => ({
-                    ...t,
-                    max_slot_units: Number(e.target.value),
-                  })),
-                )
-              }
-            />
-          </label>
+            <label>
+              Units per table (1–20)
+              <input
+                type="number"
+                min={1}
+                max={20}
+                value={uniform ? tables[0].max_slot_units || "" : ""}
+                placeholder="Mixed capacities"
+                onChange={(e) =>
+                  setTables(
+                    tables.map((t) => ({
+                      ...t,
+                      max_slot_units: Number(e.target.value),
+                    })),
+                  )
+                }
+              />
+            </label>
+          </div>
+          <small id="hall-help">
+            One regular chair uses one unit. A wheelchair uses two.
+          </small>
+          {invalid && <p role="alert">Enter a whole number from 4 to 80.</p>}
+          {loadError && (
+            <p role="alert">
+              {loadError} <button onClick={resize}>Retry</button>
+            </p>
+          )}
+          {(invalid || loadError) && (
+            <button
+              onClick={() => {
+                setCount(String(tables.length));
+                setLoadError("");
+              }}
+            >
+              Keep {tables.length} tables
+            </button>
+          )}
+          {guests.length > 0 && !dirty && (
+            <p className="setup-note">
+              {setup.wheelchairs} wheelchair spaces needed · {setup.standard}{" "}
+              regular chairs possible
+              {setup.returned > 0 && (
+                <>
+                  <br />
+                  Includes {setup.returned} chairs in unused wheelchair space.
+                </>
+              )}
+            </p>
+          )}
           <details>
             <summary>Adjust individual tables and accessibility</summary>
             <div className="scroll">
@@ -108,7 +203,12 @@ export function DraftEditor({
                       <input
                         aria-label={t.table_id + " " + k}
                         type="number"
-                        min={0}
+                        min={k === "max_slot_units" ? 1 : 0}
+                        max={
+                          k === "max_slot_units"
+                            ? 20
+                            : Math.floor(t.max_slot_units / 2)
+                        }
                         value={t[k]}
                         onChange={(e) =>
                           setTables(
@@ -135,15 +235,25 @@ export function DraftEditor({
               ))}
             </div>
           </details>
-          <h3>Draft roster</h3>
-          <Totals guests={guests} />
-          {saved && (
-            <button onClick={() => roster(structuredClone(saved))}>
-              Use saved guest list
-            </button>
-          )}{" "}
-          <button onClick={manual}>Families & relationships</button>
-          {guests.some((g) => g.is_pinned || g.current_table_id) && (
+          {releasable.length > 0 && (
+            <p role="alert">
+              {releasable.length} guests have a table that no longer exists.{" "}
+              <button
+                onClick={() =>
+                  roster(
+                    guests.map((g) =>
+                      obsolete(g) && !g.is_pinned
+                        ? { ...g, current_table_id: null }
+                        : g,
+                    ),
+                  )
+                }
+              >
+                Release obsolete assignments
+              </button>
+            </p>
+          )}
+          {!!guests.length && (
             <details
               onToggle={(e) => showAssignments(e.currentTarget.open)}
               open={guests.some(
@@ -153,35 +263,60 @@ export function DraftEditor({
               )}
             >
               <summary>Assignments and pins</summary>
+              <input
+                type="search"
+                aria-label="Find a guest"
+                placeholder="Find by name or guest ID"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+              <small>Choosing a table pins the guest there.</small>
               <div className="scroll">
                 {assignments &&
-                  guests.map((g) => (
-                    <label key={g.guest_id}>
-                      {g.name} · {g.guest_id} {g.is_pinned ? "Pinned" : ""}{" "}
-                      {g.current_table_id}
-                      <select
-                        value={g.current_table_id ?? ""}
-                        onChange={(e) =>
-                          roster(
-                            guests.map((x) =>
-                              x === g
-                                ? {
-                                    ...x,
-                                    current_table_id: e.target.value || null,
-                                    is_pinned: !!e.target.value,
-                                  }
-                                : x,
-                            ),
-                          )
-                        }
-                      >
-                        <option value="">Release assignment</option>
-                        {tables.map((t) => (
-                          <option key={t.table_id}>{t.table_id}</option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
+                  guests
+                    .filter((g) =>
+                      (g.name + " " + g.guest_id)
+                        .toLowerCase()
+                        .includes(search.toLowerCase().trim()),
+                    )
+                    .slice()
+                    .sort((a, b) => Number(obsolete(b)) - Number(obsolete(a)))
+                    .map((g) => (
+                      <label key={g.guest_id}>
+                        {g.name} · {g.guest_id} {g.is_pinned ? "Pinned" : ""}{" "}
+                        {g.current_table_id}
+                        <select
+                          value={g.current_table_id ?? ""}
+                          onChange={(e) =>
+                            roster(
+                              guests.map((x) =>
+                                x === g
+                                  ? {
+                                      ...x,
+                                      current_table_id: e.target.value || null,
+                                      is_pinned: !!e.target.value,
+                                    }
+                                  : x,
+                              ),
+                            )
+                          }
+                        >
+                          {obsolete(g) && (
+                            <option disabled value={g.current_table_id!}>
+                              Table removed
+                            </option>
+                          )}
+                          <option value="">
+                            {g.current_table_id
+                              ? "Release assignment"
+                              : "Unassigned"}
+                          </option>
+                          {tables.map((t) => (
+                            <option key={t.table_id}>{t.table_id}</option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
               </div>
             </details>
           )}
@@ -189,14 +324,28 @@ export function DraftEditor({
         <GuestImport
           guests={guests}
           tables={tables}
-          apply={roster}
+          importName={draft.importName}
+          apply={(guests, importName) =>
+            change({ ...draft, guests, importName })
+          }
+          saved={
+            saved
+              ? () =>
+                  change({
+                    ...draft,
+                    guests: structuredClone(saved),
+                    importName: savedName,
+                  })
+              : undefined
+          }
+          manual={manual}
           pending={(value) => {
             setPending(value);
             setChecked(undefined);
           }}
         />
       </div>
-      <section aria-live="polite">
+      <div id="feasibility" aria-live="polite">
         {checked === draft && (
           <>
             {errors.map((s) => (
@@ -216,25 +365,65 @@ export function DraftEditor({
             {warnings.map((s) => (
               <p key={s}>Warning · {s}</p>
             ))}
-            {!errors.length && (
-              <p>
-                <b>Ready to optimize</b> · The solver will check whether a
-                complete arrangement exists.
-              </p>
-            )}
           </>
         )}
-        <button disabled={pending} onClick={() => setChecked(draft)}>
-          Check Feasibility
-        </button>{" "}
-        <button
-          className="primary"
-          disabled={pending || checked !== draft || !!errors.length}
-          onClick={generate}
-        >
-          Generate Seating
-        </button>
-      </section>
+      </div>
+      <div className="draft-actions">
+        <div role="status">
+          <strong>
+            {pending
+              ? "Review the selected file"
+              : dirty
+                ? "Update the table count"
+                : !guests.length
+                  ? "Add guests to get started"
+                  : ready
+                    ? "Ready to optimize"
+                    : checked === draft
+                      ? "Review the issues above"
+                      : "Check your seating requirements"}
+          </strong>
+          <small>
+            {pending
+              ? "Confirm or cancel the import to continue."
+              : guests.length
+                ? units(guests) +
+                  " of " +
+                  capacity(tables) +
+                  " units needed ? " +
+                  (units(guests) > capacity(tables)
+                    ? units(guests) - capacity(tables) + " short"
+                    : setup.vacant + " spare")
+                : "Upload a CSV or add a family."}
+          </small>
+        </div>
+        <div>
+          <button
+            className={!ready && !blocked && guests.length ? "primary" : ""}
+            disabled={blocked || !guests.length}
+            onClick={() => {
+              setChecked(draft);
+              if (errors.length)
+                requestAnimationFrame(() =>
+                  document
+                    .getElementById("feasibility")
+                    ?.scrollIntoView({ block: "center" }),
+                );
+            }}
+          >
+            {ready ? <CheckCircle2 size={16} /> : <ClipboardCheck size={16} />}{" "}
+            Check Feasibility
+          </button>{" "}
+          <button
+            className={ready ? "primary" : ""}
+            disabled={!ready}
+            onClick={generate}
+          >
+            <Sparkles size={16} />
+            Generate Seating
+          </button>
+        </div>
+      </div>
     </>
   );
 }

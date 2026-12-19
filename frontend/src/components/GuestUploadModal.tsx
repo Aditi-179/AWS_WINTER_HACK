@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import {
   template,
   parseRoster,
@@ -6,26 +6,35 @@ import {
   units,
   reviewSetup,
 } from "@/lib/roster";
+import { FileSpreadsheet, Upload } from "lucide-react";
 import type { Guest, Table } from "@/types/seating";
 
 export function GuestImport({
   guests,
   tables,
   apply,
+  importName,
+  saved,
+  manual,
   pending,
 }: {
   guests: Guest[];
   tables: Table[];
-  apply: (guests: Guest[]) => void;
+  apply: (guests: Guest[], name: string) => void;
+  importName?: string;
+  saved?: () => void;
+  manual: () => void;
   pending: (value: boolean) => void;
 }) {
   const [file, setFile] = useState(""),
     [merge, setMerge] = useState(false),
     [error, setError] = useState("");
+  const [selected, setSelected] = useState("");
   const read = useRef(0);
   async function choose(f?: File) {
     if (!f) return;
     const id = ++read.current;
+    setSelected(f.name);
     setError("");
     setFile("");
     pending(true);
@@ -38,18 +47,31 @@ export function GuestImport({
       if (!text.trim()) throw Error("File is empty");
       if (read.current === id) setFile(text);
     } catch (e) {
-      if (read.current === id) setError(String(e));
+      if (read.current === id)
+        setError(
+          e instanceof TypeError
+            ? "Save this file as CSV UTF-8 and try again."
+            : e instanceof Error
+              ? e.message
+              : "Could not read this file.",
+        );
     }
   }
-  let result,
-    issue = error;
-  if (file)
+  const { review, issue } = useMemo(() => {
+    if (!file) return { issue: error };
     try {
-      result = parseRoster(file, guests, merge);
+      return { review: parseRoster(file, guests, merge) };
     } catch (e) {
-      issue = String(e);
+      return { issue: e instanceof Error ? e.message : String(e) };
     }
-  const review = result;
+  }, [file, error, guests, merge]);
+  function clear() {
+    read.current++;
+    setSelected("");
+    setFile("");
+    setError("");
+    pending(false);
+  }
   const ids = new Set(guests.map((g) => g.guest_id));
   const added =
     review?.imported.filter((g) => !ids.has(g.guest_id)).length ?? 0;
@@ -57,6 +79,13 @@ export function GuestImport({
   return (
     <section id="roster">
       <h3>Guest list</h3>
+      {importName && (
+        <div className="filename">
+          <FileSpreadsheet size={19} />
+          <span>Imported · {importName}</span>
+        </div>
+      )}
+      {!!guests.length && <Totals guests={guests} />}
       <div
         className="drop"
         onDragOver={(e) => e.preventDefault()}
@@ -66,9 +95,12 @@ export function GuestImport({
         }}
       >
         <label>
-          Drop or select a UTF-8 CSV · 1 MB · 800 rows maximum
+          <span className="pick-file"><Upload size={17}/>{selected||importName?"Change file":"Choose CSV"} or drop it here</span>
+          <small>CSV UTF-8 · up to 1 MB and 800 guests</small>
           <input
             type="file"
+            className="sr-only"
+            aria-label="Upload guest list"
             accept=".csv,text/csv"
             onChange={(e) => {
               void choose(e.target.files?.[0]);
@@ -86,12 +118,32 @@ export function GuestImport({
           Download template
         </a>
       </div>
-      <p>
-        Include guest_id, name and family_id. Use true or false and separate
-        linked IDs with semicolons. List caregivers and guardians on the
-        dependent’s row.
-      </p>
-      {!!guests.length && (
+      {!selected && (
+        <div className="roster-buttons">
+          {saved && <button onClick={saved}>Use saved guest list</button>}{" "}
+          <button onClick={manual}>Families &amp; relationships</button>
+        </div>
+      )}
+      <details>
+        <summary>CSV columns and requirements</summary>
+        <p>
+          Include guest_id, name and family_id. Use true or false and separate
+          linked IDs with semicolons. List caregivers and guardians on the
+          dependent’s row.
+        </p>
+      </details>
+      {selected && (
+        <p className="filename" role="status">
+          <FileSpreadsheet size={18} />
+          {selected} ·{" "}
+          {issue
+            ? "Needs correction"
+            : review
+              ? "Ready for review"
+              : "Reading…"}
+        </p>
+      )}
+      {selected && !!guests.length && (
         <>
           <label>
             Import mode
@@ -178,26 +230,15 @@ export function GuestImport({
           <button
             className="primary"
             onClick={() => {
-              apply(review.guests);
-              setFile("");
-              pending(false);
+              apply(review.guests, selected);
+              clear();
             }}
           >
             Confirm import to draft
           </button>
         </>
       )}
-      {(file || issue) && (
-        <button
-          onClick={() => {
-            setFile("");
-            setError("");
-            pending(false);
-          }}
-        >
-          Cancel import
-        </button>
-      )}
+      {selected && <button onClick={clear}>Cancel import</button>}
     </section>
   );
 }
