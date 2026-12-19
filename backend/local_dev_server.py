@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from fastapi.responses import JSONResponse  # noqa: E402
 
 from solver_lambda.data_generator import (  # noqa: E402
     DOORS,
@@ -44,6 +45,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+@app.exception_handler(TimeoutError)
+async def search_timeout(request, exc: TimeoutError):
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
+
 
 NUMBER_WORDS = {
     "ek": 1,
@@ -262,7 +268,10 @@ def solve_seating(request: SolveRequest) -> SolveResponse:
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from exc
         request = request.model_copy(update={"structured_delta": delta})
-    return solve(request)
+    try:
+        return solve(request)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 if __name__ == "__main__":  # pragma: no cover
