@@ -7,6 +7,8 @@ import {
   Box,
   Flame,
   Map as MapIcon,
+  Maximize2,
+  Minimize2,
   Radar,
   ShieldAlert,
   ThermometerSnowflake,
@@ -87,6 +89,7 @@ export function FloorMap({
   isPreviewMode,
 }: FloorMapProps) {
   const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [thermalView, setThermalView] = useState(false);
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -193,15 +196,24 @@ export function FloorMap({
   );
 
   return (
-    <div className="relative flex flex-col rounded-2xl border border-amber-500/20 bg-[#0b0f19]/90 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] overflow-hidden">
+    <div
+      className={
+        isFullscreen
+          ? "fixed inset-0 z-50 flex flex-col bg-[#070b14]"
+          : "relative flex flex-col rounded-2xl border border-amber-500/20 bg-[#0b0f19]/90 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] overflow-hidden"
+      }
+    >
       {/* Map Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/60 px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/75 px-4 py-2.5">
         <div className="flex flex-wrap items-center gap-2">
           {/* 2D / 3D View Toggle */}
           <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
             <button
               type="button"
-              onClick={() => setViewMode("2d")}
+              onClick={() => {
+                setViewMode("2d");
+                setIsFullscreen(false);
+              }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 viewMode === "2d"
                   ? "bg-amber-500 text-stone-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
@@ -224,6 +236,30 @@ export function FloorMap({
               3D View
             </button>
           </div>
+
+          {viewMode === "3d" && (
+            <button
+              type="button"
+              onClick={() => setIsFullscreen((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                isFullscreen
+                  ? "bg-sky-500/20 border-sky-400/60 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.2)]"
+                  : "bg-stone-900/90 border-stone-700/80 text-stone-200 hover:bg-stone-800"
+              }`}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 className="h-3.5 w-3.5" />
+                  Exit Full World
+                </>
+              ) : (
+                <>
+                  <Maximize2 className="h-3.5 w-3.5" />
+                  Full 3D World
+                </>
+              )}
+            </button>
+          )}
 
           <button
             type="button"
@@ -278,9 +314,17 @@ export function FloorMap({
       </div>
 
       {/* 3D Walkthrough or 2D SVG Canvas */}
-      <div className="relative w-full bg-[#070a12] p-2 sm:p-3">
+      <div
+        className={`relative w-full bg-[#070a12] ${
+          viewMode === "3d"
+            ? isFullscreen
+              ? "flex-1 min-h-0"
+              : "h-[calc(100vh-148px)] min-h-[680px]"
+            : "p-2 sm:p-3"
+        }`}
+      >
         {viewMode === "3d" ? (
-          <div className="h-[620px] max-h-[73vh] w-full overflow-hidden rounded-xl border border-stone-800/70">
+          <div className="h-full w-full overflow-hidden">
             <ThreeFloorMap
               tables={tables}
               guests={guests}

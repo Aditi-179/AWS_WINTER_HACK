@@ -265,7 +265,7 @@ export default function BaithakDashboardPage() {
         onOpenManualModal={() => setIsManualModalOpen(true)}
       />
 
-      <main className="mx-auto w-full max-w-[1640px] flex-1 p-4 sm:p-5">
+      <main className="mx-auto w-full max-w-[1920px] flex-1 p-3 sm:p-4">
         {!eventState ? (
           <div className="flex h-[70vh] flex-col items-center justify-center gap-3 rounded-xl border border-slate-800 bg-slate-900/40 p-8 text-center">
             {errorMessage ? (
