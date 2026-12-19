@@ -15,7 +15,7 @@ from typing import Any
 
 import boto3
 
-DEFAULT_MODEL_ID = "anthropic.claude-3-5-haiku-20241022-v1:0"
+DEFAULT_MODEL_ID = "amazon.nova-lite-v1:0"
 
 NUMBER_WORDS: dict[str, int] = {
     "ek": 1,
