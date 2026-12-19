@@ -1,0 +1,41 @@
+flowchart TD
+    accTitle: Baithak wedding planner user flow
+    accDescr: The planner opens an event, explores the venue, requests changes and reviews verified proposals before saving them locally.
+
+    Open([Open Baithak]) --> Saved{Saved event?}
+    Saved -->|Yes| Restore[Restore the approved plan]
+    Saved -->|No| Init[Generate initial seating]
+    Init -->|Connection failed| Retry[Retry Connection]
+    Retry --> Init
+    Restore --> Hall
+    Init -->|Ready| Hall["Inspect tables and guests in 2D or 3D"]
+    Hall -->|Customize Hall or Reset Demo| Reset[Clear saved event and start fresh]
+    Reset --> Fresh([Generate a new seating plan])
+    Hall -->|Copilot| Message["Send a Hinglish request or pick an example"]
+    Hall -->|Family & Relationships| Form["Add a family, edit a relationship or set side and branch"]
+    Message --> Solve
+    Form --> Solve{Seating result?}
+
+    Solve -->|Verified plan| Preview["Preview guest moves, table assignments and scores"]
+    Solve -->|Infeasible| Conflict[Review the seating conflict]
+    Conflict -->|Trade-off available| Override[Choose an option and solve again]
+    Override --> Solve
+    Conflict -->|Revise request| Edit[Edit and resubmit]
+    Solve -->|Error or failed verification| Error["Read the error and retry or revise"]
+    Error --> Edit
+    Edit --> Solve
+
+    Preview -->|Undo / Discard| Keep[Keep the previous plan]
+    Preview -->|Approve Plan| Save["Save the next version in this browser"]
+    Keep --> Done([Continue planning])
+    Save --> Summary[Review what changed]
+    Summary --> Done
+
+    classDef main fill:#203846,stroke:#203846,color:#ffffff
+    classDef choice fill:#fff0ce,stroke:#a56921,color:#55360f
+    classDef success fill:#ddf4ea,stroke:#167363,color:#114d43
+    classDef issue fill:#ffede7,stroke:#b75540,color:#782e21
+    class Open,Hall,Done,Fresh main
+    class Saved,Solve choice
+    class Preview,Save,Summary success
+    class Conflict,Error,Retry issue

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img"><title>System architecture</title><desc>The planner owns the approved plan. The browser sends the current roster and tables with each seating request.</desc>
+<rect x="0" y="0" width="1440" height="960" rx="0" fill="#f8f6ef" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="38" width="9" height="81" rx="4" fill="#c49047" stroke="none" stroke-width="1.5"/>
+<text x="78" y="55" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">BAITHAK    /    WEDDING SEATING</text>
+<text x="78" y="105" font-family="Arial, sans-serif" font-size="42" font-weight="700" text-anchor="start" fill="#202f3b">System architecture</text>
+<text x="1392" y="55" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#445869">ENGINEERING     /     01   OF   02</text>
+<text x="78" y="139" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#445869">The planner owns the approved plan. The browser sends the current roster and tables with each seating request.</text>
+<rect x="48" y="177" width="436" height="115" rx="14" fill="#233843" stroke="none" stroke-width="1.5"/>
+<text x="69" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#ffffff">Next.js web app</text>
+<text x="69" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">React with 2D and Three.js views</text>
+<text x="69" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">AWS Amplify hosting configuration</text>
+<rect x="548" y="177" width="362" height="115" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="569" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">Browser localStorage</text>
+<text x="569" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Restore saved event on load</text>
+<text x="569" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Save version after approval</text>
+<polyline points="484,213 548,213" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M548 213 l-12 -6 l0 12 Z" fill="#11685f"/>
+<polyline points="548,256 484,256" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M484 256 l12 6 l0 -12 Z" fill="#11685f"/>
+<rect x="976" y="177" width="416" height="115" rx="14" fill="#faecd4" stroke="none" stroke-width="1.5"/>
+<text x="997" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#89551f">Local development</text>
+<text x="997" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">FastAPI serves the same routes.</text>
+<text x="997" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Local parsing calls the Python solver.</text>
+<polyline points="266,292 266,346" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M266 346 l6 -12 l-12 0 Z" fill="#11685f"/>
+<rect x="48" y="346" width="436" height="114" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="69" y="380" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">Amazon API Gateway</text>
+<text x="69" y="410" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">GET /init   or   POST /seating/solve</text>
+<text x="69" y="435" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">HTTP API returns the result to the app</text>
+<rect x="548" y="325" width="844" height="513" rx="21" fill="#e8eeec" stroke="none" stroke-width="1.5"/>
+<text x="575" y="359" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">AWS STEP FUNCTIONS    /    SYNCHRONOUS EXPRESS</text>
+<rect x="576" y="385" width="341" height="120" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="597" y="419" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">Route the request</text>
+<text x="597" y="449" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Structured changes go directly</text>
+<text x="597" y="474" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">to the seating solver.</text>
+<polyline points="484,406 576,406" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M576 406 l-12 -6 l0 12 Z" fill="#11685f"/>
+<text x="530" y="395" font-family="Arial, sans-serif" font-size="14" font-weight="700" text-anchor="middle" fill="#11685f">POST</text>
+<rect x="991" y="385" width="373" height="120" rx="14" fill="#faecd4" stroke="none" stroke-width="1.5"/>
+<text x="1012" y="419" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#89551f">Parser Lambda</text>
+<text x="1012" y="449" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Bedrock parses free text.</text>
+<text x="1012" y="474" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Regex handles parser failures.</text>
+<polyline points="917,447 991,447" fill="none" stroke="#89551f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M991 447 l-12 -6 l0 12 Z" fill="#89551f"/>
+<text x="954" y="435" font-family="Arial, sans-serif" font-size="15" font-weight="700" text-anchor="middle" fill="#89551f">Text</text>
+<polyline points="745,505 745,572" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M745 572 l6 -12 l-12 0 Z" fill="#11685f"/>
+<text x="759" y="545" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">Structured edits</text>
+<polyline points="1178,505 1178,536 893,536 893,572" fill="none" stroke="#89551f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M893 572 l6 -12 l-12 0 Z" fill="#89551f"/>
+<rect x="576" y="572" width="788" height="114" rx="14" fill="#233843" stroke="none" stroke-width="1.5"/>
+<text x="597" y="606" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#ffffff">Solver Lambda    /    Python container</text>
+<text x="597" y="636" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">Pydantic validates input. OR-Tools searches for a seating plan.</text>
+<text x="597" y="661" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">The solver checks hard rules before returning a candidate.</text>
+<polyline points="266,460 266,629 576,629" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M576 629 l-12 -6 l0 12 Z" fill="#11685f"/>
+<text x="288" y="541" font-family="Arial, sans-serif" font-size="19" font-weight="700" text-anchor="start" fill="#11685f">GET /init</text>
+<text x="288" y="568" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#445869">Generate the venue and guests,</text>
+<text x="288" y="591" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#445869">then solve the initial plan.</text>
+<rect x="576" y="735" width="341" height="83" rx="14" fill="#fbe6df" stroke="none" stroke-width="1.5"/>
+<text x="597" y="769" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#963e38">Infeasible result</text>
+<text x="597" y="799" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Return the constraint conflict.</text>
+<rect x="991" y="735" width="373" height="83" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="1012" y="769" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">Explainer Lambda</text>
+<text x="1012" y="799" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Recheck rules and report moves.</text>
+<polyline points="745,686 745,735" fill="none" stroke="#963e38" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M745 735 l6 -12 l-12 0 Z" fill="#963e38"/>
+<polyline points="1178,686 1178,735" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M1178 735 l6 -12 l-12 0 Z" fill="#11685f"/>
+<text x="757" y="716" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#963e38">Infeasible</text>
+<text x="1190" y="716" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">Feasible</text>
+<rect x="48" y="712" width="436" height="126" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="69" y="746" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">Response to the planner</text>
+<text x="69" y="776" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Review a verified change or revise</text>
+<text x="69" y="801" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">constraints. Both venue views use</text>
+<text x="69" y="826" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">the same proposed assignments.</text>
+<polyline points="576,778 484,778" fill="none" stroke="#963e38" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M484 778 l12 6 l0 -12 Z" fill="#963e38"/>
+<polyline points="1178,818 1178,867 266,867 266,838" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M266 838 l-6 12 l12 0 Z" fill="#11685f"/>
+<text x="720" y="858" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#11685f">Verified proposal via API Gateway</text>
+<rect x="48" y="899" width="1344" height="2" rx="0" fill="#d3dad5" stroke="none" stroke-width="1.5"/>
+<text x="48" y="932" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#445869">The GET route invokes the same Solver Lambda directly. Only POST requests use the workflow. Local FastAPI runs without Step Functions.</text>
+</svg>

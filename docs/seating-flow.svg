@@ -1,0 +1,90 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="960" viewBox="0 0 1440 960" role="img"><title>How a seating plan is built</title><desc>A relationship can require a shared table or increase the score for seating two guests together. Only verified plans reach approval.</desc>
+<rect x="0" y="0" width="1440" height="960" rx="0" fill="#f8f6ef" stroke="none" stroke-width="1.5"/>
+<rect x="48" y="38" width="9" height="81" rx="4" fill="#c49047" stroke="none" stroke-width="1.5"/>
+<text x="78" y="55" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">BAITHAK    /    WEDDING SEATING</text>
+<text x="78" y="105" font-family="Arial, sans-serif" font-size="42" font-weight="700" text-anchor="start" fill="#202f3b">How a seating plan is built</text>
+<text x="1392" y="55" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="end" fill="#445869">ENGINEERING     /     02   OF   02</text>
+<text x="78" y="139" font-family="Arial, sans-serif" font-size="20" font-weight="400" text-anchor="start" fill="#445869">A relationship can require a shared table or increase the score for seating two guests together. Only verified plans reach approval.</text>
+<rect x="48" y="177" width="388" height="114" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="69" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">1    Prepare the roster</text>
+<text x="69" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Start with an event or edit a plan.</text>
+<text x="69" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Parse text or use structured edits.</text>
+<rect x="504" y="177" width="432" height="114" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="525" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">2    Validate the request</text>
+<text x="525" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Apply changes and check guest IDs,</text>
+<text x="525" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">seat units and wheelchair capacity.</text>
+<rect x="1004" y="177" width="388" height="114" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="1025" y="211" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">3    Build a candidate</text>
+<text x="1025" y="241" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Place pins and companion groups,</text>
+<text x="1025" y="266" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">then fill tables around families.</text>
+<polyline points="436,234 504,234" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M504 234 l-12 -6 l0 12 Z" fill="#11685f"/>
+<polyline points="936,234 1004,234" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M1004 234 l-12 -6 l0 12 Z" fill="#11685f"/>
+<polyline points="1198,291 1198,335 241,335 241,368" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M241 368 l6 -12 l-12 0 Z" fill="#11685f"/>
+<polyline points="720,335 720,368" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M720 368 l6 -12 l-12 0 Z" fill="#11685f"/>
+<polyline points="1198,335 1198,368" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M1198 368 l6 -12 l-12 0 Z" fill="#11685f"/>
+<text x="720" y="325" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#11685f">Choose a search strategy by size and mode</text>
+<rect x="48" y="368" width="388" height="116" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="69" y="402" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">Small problem</text>
+<text x="69" y="432" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Search the full CP-SAT model</text>
+<text x="69" y="457" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">for up to 240 guest-table pairs.</text>
+<rect x="504" y="368" width="432" height="116" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="525" y="402" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">Large initial plan</text>
+<text x="525" y="432" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Try moves and swaps with annealing,</text>
+<text x="525" y="457" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">then match groups to eligible tables.</text>
+<rect x="1004" y="368" width="388" height="116" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="1025" y="402" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">Large repair</text>
+<text x="1025" y="432" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Optimize arrivals and affected</text>
+<text x="1025" y="457" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">guests while limiting seat changes.</text>
+<polyline points="241,484 241,521 720,521 720,557" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M720 557 l6 -12 l-12 0 Z" fill="#11685f"/>
+<polyline points="1198,484 1198,521 720,521 720,557" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M720 557 l6 -12 l-12 0 Z" fill="#11685f"/>
+<polyline points="720,484 720,557" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M720 557 l6 -12 l-12 0 Z" fill="#11685f"/>
+<rect x="48" y="557" width="388" height="133" rx="14" fill="#faecd4" stroke="none" stroke-width="1.5"/>
+<text x="69" y="591" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#89551f">Required at the same table</text>
+<text x="69" y="621" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">A guest and every designated</text>
+<text x="69" y="646" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">guardian or caregiver stay together.</text>
+<text x="69" y="671" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Pins, access and conflicts still apply.</text>
+<rect x="504" y="557" width="432" height="133" rx="14" fill="#233843" stroke="none" stroke-width="1.5"/>
+<text x="525" y="591" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#ffffff">4    Rank and verify</text>
+<text x="525" y="621" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">Score candidates and check hard rules.</text>
+<text x="525" y="646" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">If none pass, retry constrained guests</text>
+<text x="525" y="671" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#e4f2f3">with CP-SAT and fill remaining seats.</text>
+<rect x="1004" y="557" width="388" height="133" rx="14" fill="#faecd4" stroke="none" stroke-width="1.5"/>
+<text x="1025" y="591" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#89551f">Preferred at the same table</text>
+<text x="1025" y="621" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Spouse, parent and child, siblings,</text>
+<text x="1025" y="646" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">cousins, family, wedding side and</text>
+<text x="1025" y="671" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">branch add weighted bonuses.</text>
+<polyline points="436,624 504,624" fill="none" stroke="#89551f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M504 624 l-12 -6 l0 12 Z" fill="#89551f"/>
+<polyline points="1004,624 936,624" fill="none" stroke="#89551f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M936 624 l12 6 l0 -12 Z" fill="#89551f"/>
+<polyline points="612,690 612,727 241,727 241,762" fill="none" stroke="#963e38" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M241 762 l6 -12 l-12 0 Z" fill="#963e38"/>
+<polyline points="832,690 832,762" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M832 762 l6 -12 l-12 0 Z" fill="#11685f"/>
+<text x="408" y="717" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#963e38">No valid plan</text>
+<text x="844" y="732" font-family="Arial, sans-serif" font-size="16" font-weight="700" text-anchor="start" fill="#11685f">Verified</text>
+<rect x="48" y="762" width="388" height="113" rx="14" fill="#fbe6df" stroke="none" stroke-width="1.5"/>
+<text x="69" y="796" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#963e38">Revise or retry</text>
+<text x="69" y="826" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Review conflicts or available fixes.</text>
+<text x="69" y="851" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">A timeout calls for a retry.</text>
+<rect x="504" y="762" width="432" height="113" rx="14" fill="#ffffff" stroke="#cbd5d2" stroke-width="1.5"/>
+<text x="525" y="796" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#202f3b">5    Preview changes</text>
+<text x="525" y="826" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Review moves and scores in 2D or 3D.</text>
+<text x="525" y="851" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Discard to keep the previous version.</text>
+<rect x="1004" y="762" width="388" height="113" rx="14" fill="#e2f3ed" stroke="none" stroke-width="1.5"/>
+<text x="1025" y="796" font-family="Arial, sans-serif" font-size="22" font-weight="700" text-anchor="start" fill="#11685f">6    Approve and save</text>
+<text x="1025" y="826" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">Increment the version and persist</text>
+<text x="1025" y="851" font-family="Arial, sans-serif" font-size="18" font-weight="400" text-anchor="start" fill="#445869">the updated event in the browser.</text>
+<polyline points="936,818 1004,818" fill="none" stroke="#11685f" stroke-width="2.6" stroke-linejoin="round"/>
+<path d="M1004 818 l-12 -6 l0 12 Z" fill="#11685f"/>
+<rect x="48" y="899" width="1344" height="2" rx="0" fill="#d3dad5" stroke="none" stroke-width="1.5"/>
+<text x="48" y="932" font-family="Arial, sans-serif" font-size="17" font-weight="400" text-anchor="start" fill="#445869">Invalid inputs stop at validation. Proven capacity shortages skip search. Large plans use a time budget and may have better solutions.</text>
+</svg>
