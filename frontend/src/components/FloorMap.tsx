@@ -105,6 +105,26 @@ export function FloorMap({
     [movedGuests]
   );
 
+  const relationshipNotes = useMemo(() => {
+    const names = new Map(guests.map(g => [g.guest_id, g.name]));
+    const notes = new Map<string, Set<string>>();
+    function add(id: string, note: string) {
+      if (!notes.has(id)) notes.set(id, new Set());
+      notes.get(id)?.add(note);
+    }
+    for (const g of guests) {
+      for (const [kind, ids] of Object.entries(g.relationships ?? {})) {
+        const label = kind.replace("_", " / ");
+        const role = kind === "guardian" || kind === "caregiver" ? label + " for" : label;
+        for (const id of ids) {
+          add(g.guest_id, label + " - " + (names.get(id) ?? id));
+          add(id, role + " - " + g.name);
+        }
+      }
+    }
+    return notes;
+  }, [guests]);
+
   const guestsByTable = useMemo(() => {
     const grouped = new Map<string, Guest[]>();
     for (const g of guests) {
@@ -838,6 +858,10 @@ export function FloorMap({
                       </div>
                       <div className="mt-1 text-[10px] text-stone-400">
                         {getPlacementReason(g, selectedTable)}
+                        {g.family_tags && <p className="capitalize">{[g.family_tags.side, g.family_tags.branch].filter(Boolean).join(" / ")}</p>}
+                        {Array.from(relationshipNotes.get(g.guest_id) ?? []).map(note => (
+                          <p key={note} className="text-amber-200">{note}</p>
+                        ))}
                       </div>
                     </div>
                   ))

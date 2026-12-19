@@ -49,7 +49,7 @@ def verify_seating(
     guests: list[dict[str, Any]],
     prior_guests: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, list[str]]:
-    """Verify all 6 hard constraints from SRS FR-2.2."""
+    """Verify hard constraints including required companions from SRS FR-2.2."""
     violations: list[str] = []
     table_by_id = {t["table_id"]: t for t in tables}
     guest_by_id = {g["guest_id"]: g for g in guests}
@@ -106,6 +106,11 @@ def verify_seating(
     seen_pairs: set[tuple[str, str]] = set()
     for g in guests:
         gid = g["guest_id"]
+        for kind in ("guardian", "caregiver"):
+            for other in (g.get("relationships") or {}).get(kind, []):
+                if (other == gid or other not in guest_by_id or
+                        guest_by_id[other].get("current_table_id") != g.get("current_table_id")):
+                    violations.append(f"{gid} needs {kind} {other} at their table")
         for other_id in g.get("avoid_guest_ids") or []:
             if other_id not in guest_by_id or other_id == gid:
                 continue

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, get_args
 
 try:
-    from .models import Guest
+    from .models import Guest, FamilyTags, Relationship, REQUIRED
 except ImportError:  # pragma: no cover
-    from models import Guest
+    from models import Guest, FamilyTags, Relationship, REQUIRED
 
 HONORIFICS = ("Dadi", "Dada", "Nani", "Nana")
 
@@ -32,18 +32,25 @@ def apply_structured_delta(guests: list[Guest], delta: dict[str, Any]) -> list[G
       remove_guest_ids: [str]
       pin_guests:   [{guest_id, table_id}]
       unpin_guest_ids: [str]
+      relationships: [{guest_id, other_id, kind, remove?}]
+      family_tags: [{family_id, tags: {side, branch?} | null}]
       avoid_pairs:  [[guest_id, guest_id]]
     """
     result = [g.model_copy(deep=True) for g in guests]
     by_id = {g.guest_id: g for g in result}
 
+    # Reserve IDs before removal so a new arrival cannot inherit a link.
+    next_guest = _next_numeric_suffix(list(by_id), "G", 3)
+    next_family = _next_numeric_suffix([g.family_id for g in result], "FAM_", 2)
     remove_ids = set(delta.get("remove_guest_ids") or [])
     if remove_ids:
         result = [g for g in result if g.guest_id not in remove_ids]
         by_id = {g.guest_id: g for g in result}
 
-    next_guest = _next_numeric_suffix([g.guest_id for g in result], "G", 3)
-    next_family = _next_numeric_suffix([g.family_id for g in result], "FAM_", 2)
+        for guest in result:
+            for kind, ids in list(guest.relationships.items()):
+                if kind not in REQUIRED:
+                    guest.relationships[kind] = [i for i in ids if i not in remove_ids]
 
     for family in delta.get("add_families") or []:
         count = int(family.get("num_guests") or 0)
@@ -71,6 +78,7 @@ def apply_structured_delta(guests: list[Guest], delta: dict[str, Any]) -> list[G
                 guest_id=f"G{next_guest:03d}",
                 name=name,
                 family_id=family_id,
+                family_tags=family.get("family_tags"),
                 is_elderly=is_elderly,
                 needs_wheelchair=needs_wheelchair,
                 prefers_warmth=prefers_warmth,
@@ -89,6 +97,36 @@ def apply_structured_delta(guests: list[Guest], delta: dict[str, Any]) -> list[G
             next_guest += 1
         result.append(guest)
         by_id[guest.guest_id] = guest
+
+    for change in delta.get("family_tags") or []:
+        members = [g for g in result if g.family_id == change["family_id"]]
+        if not members:
+            raise ValueError("Unknown family")
+        tags = FamilyTags(**change["tags"]) if change.get("tags") else None
+        for member in members:
+            member.family_tags = tags
+
+    for link in delta.get("relationships") or []:
+        source, target, kind = link["guest_id"], link["other_id"], link["kind"]
+        if source not in by_id or source == target:
+            raise ValueError("Choose two distinct guests")
+        if kind not in get_args(Relationship):
+            raise ValueError("Unknown relationship")
+        links = by_id[source].relationships
+        reverse = kind not in REQUIRED and target in by_id
+        if link.get("remove"):
+            directions = [(links, target)]
+            if reverse:
+                directions.append((by_id[target].relationships, source))
+            for mapping, other in directions:
+                remaining = [i for i in mapping.pop(kind, []) if i != other]
+                if remaining:
+                    mapping[kind] = remaining
+        elif target not in by_id:
+            raise ValueError("Unknown relative or companion")
+        elif target not in links.get(kind, []):
+            if not reverse or source not in by_id[target].relationships.get(kind, []):
+                links.setdefault(kind, []).append(target)
 
     for pin in delta.get("pin_guests") or []:
         guest = by_id.get(pin.get("guest_id", ""))

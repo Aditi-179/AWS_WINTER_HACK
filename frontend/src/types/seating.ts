@@ -16,7 +16,15 @@ export interface Table {
   zone: string;
 }
 
+export type Relationship = "spouse" | "parent_child" | "sibling" | "cousin" | "guardian" | "caregiver";
+export interface FamilyTags {
+  side: "bride" | "groom";
+  branch?: "maternal" | "paternal" | null;
+}
+
 export interface Guest {
+  relationships?: Partial<Record<Relationship, string[]>>;
+  family_tags?: FamilyTags;
   guest_id: string;
   name: string;
   family_id: string;
@@ -82,6 +90,8 @@ export interface AddFamilyDelta {
 }
 
 export interface StructuredDelta {
+  relationships?: { guest_id: string; other_id: string; kind: Relationship; remove?: boolean }[];
+  family_tags?: { family_id: string; tags: FamilyTags | null }[];
   add_families?: AddFamilyDelta[];
   add_guests?: Guest[];
   remove_guest_ids?: string[];

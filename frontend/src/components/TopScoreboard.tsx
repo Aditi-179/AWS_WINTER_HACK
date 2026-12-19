@@ -165,7 +165,7 @@ export function TopScoreboard({
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 px-3.5 py-2 text-xs font-semibold text-amber-200 transition disabled:opacity-50 cursor-pointer"
           >
             <UserPlus className="h-3.5 w-3.5 text-amber-300" />
-            Add Family
+            Family & Relationships
           </button>
           <button
             type="button"

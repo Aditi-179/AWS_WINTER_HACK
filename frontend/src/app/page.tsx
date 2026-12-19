@@ -145,6 +145,9 @@ export default function BaithakDashboardPage() {
 
         setActivityStage("verifying");
 
+        if (response.status === "FEASIBLE" && !response.verified) {
+          throw new Error("Seating verification failed. Please review the guest rules.");
+        }
         if (response.status === "FEASIBLE") {
           setProposal(response);
           setPendingOverrides(overrideOptions ?? null);
@@ -346,6 +349,7 @@ export default function BaithakDashboardPage() {
       </main>
 
       <ManualFallbackModal
+        guests={eventState?.guests ?? []}
         isOpen={isManualModalOpen}
         isLoading={isLoading}
         onClose={() => setIsManualModalOpen(false)}

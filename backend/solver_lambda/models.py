@@ -1,10 +1,9 @@
 """Canonical data contracts for Baithak V1 (see docs/SRS.md §2)."""
-
 from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, model_serializer, model_validator
 
 WHEELCHAIR_SEAT_UNITS = 2
 STANDARD_SEAT_UNITS = 1
@@ -25,6 +24,15 @@ class Table(BaseModel):
     zone: str = "neutral"
 
 
+Relationship = Literal["spouse", "parent_child", "sibling", "cousin", "guardian", "caregiver"]
+REQUIRED = {"guardian", "caregiver"}
+
+
+class FamilyTags(BaseModel):
+    side: Literal["bride", "groom"]
+    branch: Optional[Literal["maternal", "paternal"]] = None
+
+
 class Guest(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -39,6 +47,18 @@ class Guest(BaseModel):
     is_pinned: bool = False
     avoid_guest_ids: list[str] = Field(default_factory=list)
     current_table_id: Optional[str] = None
+
+    relationships: dict[Relationship, list[str]] = Field(default_factory=dict)
+    family_tags: Optional[FamilyTags] = None
+
+    @model_serializer(mode="wrap")
+    def _compact(self, handler):
+        # Preserve the legacy wire format and Step Functions payload budget.
+        data = handler(self)
+        for key in ("relationships", "family_tags"):
+            if not data.get(key):
+                data.pop(key, None)
+        return data
 
     @model_validator(mode="after")
     def _normalise_seat_units(self) -> "Guest":

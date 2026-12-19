@@ -8,7 +8,7 @@ from time import perf_counter
 import pytest
 
 from solver_lambda import solver
-from explainer_lambda.handler import lambda_handler as explain
+from explainer_lambda.handler import lambda_handler as explain, verify_seating
 from solver_lambda.data_generator import generate_custom_guests, generate_custom_tables
 from solver_lambda.handler import lambda_handler
 from solver_lambda.models import Guest, SolveRequest, Table
@@ -121,3 +121,78 @@ def test_large_repair_workflow_fits_state_limit():
         assert len(json.dumps(state, separators=(",", ":")).encode()) <= 256 * 1024
     output["request"]["pin_targets"]["G001"] = "wrong"
     assert not explain(output)["verified"]
+
+
+@pytest.mark.parametrize("kind,bonus", [
+    ("spouse", 900), ("parent_child", 700), ("sibling", 300), ("cousin", 100),
+])
+def test_relative_preferences_cross_families_without_double_counting(kind, bonus):
+    tables = [table(0, 0, 2), table(1, 300, 2)]
+    guests = [guest("A", relationships={kind: ["B"]}),
+              guest("B", relationships={kind: ["A"]})]
+    result = solver.solve(SolveRequest(tables=tables, guests=guests))
+    assert result.verified and result.metrics.happiness_score == bonus
+    guests[1].avoid_guest_ids = ["A"]
+    result = solver.solve(SolveRequest(tables=tables, guests=guests))
+    assert result.verified and result.metrics.happiness_score == 0
+
+
+def test_required_group_repair_and_independent_verifiers():
+    tables = [table(0, 0, 4, 1), table(1, 300, 3)]
+    guests = [guest("A", current_table_id="0", needs_wheelchair=True),
+              guest("B", current_table_id="1"), guest("C", current_table_id="1")]
+    delta = {"relationships": [
+        {"guest_id": "A", "other_id": "B", "kind": "caregiver"},
+        {"guest_id": "C", "other_id": "B", "kind": "guardian"},
+    ]}
+    result = solver.solve(SolveRequest(tables=tables, guests=guests, mode="repair",
+                                       structured_delta=delta))
+    assert result.verified and not guests[0].relationships
+    assert {g.current_table_id for g in result.updated_guests} == {"0"}
+    request = SolveRequest(tables=tables, guests=result.model_dump()["updated_guests"],
+                           mode="repair")
+    assert solver.solve(request).metrics.moved_existing_count == 0
+    request.current_guests[1].current_table_id = "1"
+    assert not verify(tables, request.current_guests).ok
+    assert not verify_seating([t.model_dump() for t in tables],
+                              [g.model_dump() for g in request.current_guests])[0]
+    request.current_guests[1].is_pinned = True
+    assert solver.solve(request).status == "INFEASIBLE"
+    request.current_guests[1].is_pinned = False
+    request.current_guests[0].avoid_guest_ids = ["C"]
+    assert solver.solve(request).status == "INFEASIBLE"
+
+
+def test_missing_guardian_and_explicit_unlink():
+    guests = [guest("A", relationships={"guardian": ["B"]}), guest("B")]
+    delta = {"remove_guest_ids": ["B"]}
+    request = SolveRequest(tables=[table(0, 0)], guests=guests, structured_delta=delta)
+    with pytest.raises(ValueError, match="Invalid guardian"):
+        solver.solve(request)
+    request.structured_delta["relationships"] = [
+        {"guest_id": "A", "other_id": "B", "kind": "guardian", "remove": True}
+    ]
+    assert solver.solve(request).verified
+
+
+@pytest.mark.parametrize("side,branch,expected", [
+    ("bride", "maternal", 60), ("bride", "paternal", 20), ("groom", "maternal", 0),
+])
+def test_branch_is_scoped_to_wedding_side(side, branch, expected):
+    guests = [guest("A", family_tags={"side": "bride", "branch": "maternal"}), guest("B")]
+    delta = {"family_tags": [{"family_id": "B", "tags": {"side": side, "branch": branch}}]}
+    result = solver.solve(SolveRequest(tables=[table(0, 0)], guests=guests, structured_delta=delta))
+    assert result.metrics.happiness_score == expected
+
+
+def test_reverse_unlink_and_repair_of_spouses():
+    tables = [table(0, 0), table(1, 300)]
+    guests = [guest("A", current_table_id="0"), guest("B", current_table_id="1")]
+    link = {"guest_id": "A", "other_id": "B", "kind": "spouse"}
+    result = solver.solve(SolveRequest(tables=tables, guests=guests, mode="repair",
+                                       structured_delta={"relationships": [link]}))
+    assert result.verified and result.metrics.moved_existing_count == 1
+    unlink = {"guest_id": "B", "other_id": "A", "kind": "spouse", "remove": True}
+    updated = solver.solve(SolveRequest(tables=tables, guests=result.updated_guests, mode="repair",
+                                        structured_delta={"relationships": [unlink]}))
+    assert updated.verified and all(not g.relationships for g in updated.updated_guests)

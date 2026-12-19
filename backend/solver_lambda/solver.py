@@ -13,6 +13,7 @@ from ortools.sat.python import cp_model
 try:  # Lambda package layout vs. local package layout
     from .delta import apply_structured_delta
     from .models import (
+        REQUIRED,
         Guest,
         InfeasibleDetails,
         Metrics,
@@ -34,6 +35,7 @@ try:  # Lambda package layout vs. local package layout
 except ImportError:  # pragma: no cover - Docker Lambda import path
     from delta import apply_structured_delta
     from models import (
+        REQUIRED,
         Guest,
         InfeasibleDetails,
         Metrics,
@@ -66,7 +68,7 @@ SEARCH_SECONDS = MAX_TIME_SECONDS - 0.25
 
 ELDERLY_DRAUGHT_THRESHOLD = 0.35
 FAMILY_COHESION_BONUS = 150
-INITIAL_BALANCE_WEIGHT = 90
+RELATION_BONUS = {"spouse": 900, "parent_child": 700, "sibling": 300, "cousin": 100}
 REPAIR_FLEXIBLE_BONUS = 180
 REPAIR_FIXED_BONUS = 600
 WARMTH_WEIGHT_ELDERLY = 25
@@ -191,10 +193,11 @@ def _seat_capacity_details(
     tables: list[Table], required: int, available: int, guests: list[Guest]
 ) -> InfeasibleDetails:
     overflow = ["O1", "O2", "O3", "O4"]
+    protected = {i for group in _companions(guests) for i in group}
     removable = [
         g.guest_id
-        for g in guests
-        if g.is_flexible and not g.is_pinned
+        for i, g in enumerate(guests)
+        if i not in protected and g.is_flexible and not g.is_pinned
     ][: max(required - available, 1)]
     option1 = TradeoffOption(
         option_id="OPEN_OVERFLOW_SEATING",
@@ -242,6 +245,64 @@ def _infeasible_response(
         explanation=explanation,
         infeasible_details=details,
     )
+
+
+def _links(guests: list[Guest], *, required_only=False):
+    """Deduplicate reciprocal entries. Required links point from dependent to companion."""
+    index = {g.guest_id: i for i, g in enumerate(guests)}
+    pairs = {}
+    for i, guest in enumerate(guests):
+        for kind, ids in guest.relationships.items():
+            if required_only and kind not in REQUIRED:
+                continue  # Reduced feasibility models omit ordinary relatives.
+            for gid in ids:
+                if gid not in index or index[gid] == i:
+                    raise ValueError(f"Invalid {kind} for {guest.guest_id}: {gid}")
+                pair = tuple(sorted((i, index[gid])))
+                weight = RELATION_BONUS.get(kind, 0)
+                if pair not in pairs or not weight or (pairs[pair] and weight > pairs[pair]):
+                    pairs[pair] = weight
+    return pairs
+
+
+def _rewards(guests: list[Guest]):
+    """Linear chains avoid a quadratic clique for large families and wedding sides."""
+    groups = {}
+    for i, guest in enumerate(guests):
+        groups.setdefault((FAMILY_COHESION_BONUS, guest.family_id), []).append(i)
+        tags = guest.family_tags
+        if tags:
+            groups.setdefault((20, tags.side), []).append(i)
+            if tags.branch:
+                groups.setdefault((40, tags.side, tags.branch), []).append(i)
+    for key, members in groups.items():
+        if key[0] != FAMILY_COHESION_BONUS:
+            members.sort(key=lambda i: (guests[i].family_id, guests[i].guest_id))
+        for a, b in zip(members, members[1:]):
+            yield a, b, key[0]
+    for (a, b), weight in _links(guests).items():
+        if weight:
+            yield a, b, weight
+
+
+def _companions(guests: list[Guest]):
+    """Connected groups must fit at one table, even with shared caregivers."""
+    neighbors = {}
+    for a, b in _links(guests, required_only=True):
+        neighbors.setdefault(a, []).append(b)
+        neighbors.setdefault(b, []).append(a)
+    seen = set()
+    for start in neighbors:
+        if start in seen:
+            continue
+        group = [start]
+        seen.add(start)
+        for i in group:
+            for j in neighbors[i]:
+                if j not in seen:
+                    seen.add(j)
+                    group.append(j)
+        yield group
 
 
 def _partners(guests: list[Guest]) -> list[set[int]]:
@@ -299,7 +360,7 @@ def _greedy_assignment(
         for a in tables
     ]
     units_left = [t.max_slot_units for t in tables]
-    guests_at_table = [0] * table_count
+    table_count = len(tables)
     wheelchair_left = [
         t.max_wheelchairs if t.wheelchair_accessible else -1 for t in tables
     ]
@@ -331,7 +392,6 @@ def _greedy_assignment(
         guest = guests[gi]
         assignment[gi] = ti
         units_left[ti] -= guest.seat_units
-        guests_at_table[ti] += 1
         if guest.needs_wheelchair:
             wheelchair_left[ti] -= 1
 
@@ -347,6 +407,36 @@ def _greedy_assignment(
         if ti is None or not can_place(gi, ti) or not conflicts_ok([gi], ti):
             return None
         place(gi, ti)
+
+    for group in sorted(_companions(guests), key=len, reverse=True):
+        pending = [i for i in group if i not in assignment]
+        anchors = {assignment[i] for i in group if i in assignment}
+        if len(anchors) > 1:
+            return None
+        if not pending:
+            continue
+        units = sum(guests[i].seat_units for i in pending)
+        chairs = sum(guests[i].needs_wheelchair for i in pending)
+        choices = [
+            (sum(_soft_score(guests[i], tables[t], mode) for i in pending), t)
+            for t in (anchors or range(table_count))
+            if units_left[t] >= units and (not chairs or wheelchair_left[t] >= chairs)
+            and conflicts_ok(group, t)
+        ]
+        if not choices:
+            return None
+        _, ti = max(choices)
+        for i in pending:
+            place(i, ti)
+
+    affinity = [[] for _ in guests]
+    for a, b, weight in _rewards(guests):
+        if weight != FAMILY_COHESION_BONUS:
+            affinity[a].append((b, weight))
+            affinity[b].append((a, weight))
+
+    def bonus(i, t):
+        return sum(w for j, w in affinity[i] if assignment.get(j) == t)
 
     # Repair mode, step 2: keep every other existing guest where they are.
     if mode == "repair":
@@ -448,6 +538,7 @@ def _greedy_assignment(
                     continue
                 score = (sum(scores[m][ti] for m in pending) if scores is not None
                          else sum(_soft_score(guests[m], table, mode) for m in pending))
+                score += sum(bonus(i, ti) for i in pending if affinity[i])
                 whole_candidates.append((score, ti))
         if whole_candidates:
             # Best soft score; best-fit tie-break to limit fragmentation.
@@ -476,7 +567,7 @@ def _greedy_assignment(
                     continue
                 family_together = family_counts[ti]
                 score = (scores[gi][ti] if scores is not None else _soft_score(guest, table, mode))
-                score += FAMILY_COHESION_BONUS * family_together
+                score += FAMILY_COHESION_BONUS * family_together + bonus(gi, ti)
                 candidates.append((score, family_together, ti))
             if not candidates:
                 return None
@@ -646,6 +737,11 @@ def _build_model(
             if (u, t1) in x and (v, t2) in x:
                 model.AddBoolOr([x[(u, t1)].Not(), x[(v, t2)].Not()])
 
+    for left, right in _links(guests, required_only=True):
+        check_budget()
+        for ti in set(guest_allowed[left]).union(guest_allowed[right]):
+            model.Add(x.get((left, ti), 0) == x.get((right, ti), 0))
+
     if feasibility_only:
         return model, x, []
     obj_vars: list[cp_model.IntVar] = []
@@ -658,30 +754,24 @@ def _build_model(
                 obj_vars.append(x[(gi, ti)])
                 obj_coeffs.append(coeff)
 
-    # Family cohesion over consecutive pairs (O(N), only on shared allowed tables).
-    families: dict[str, list[int]] = {}
-    for gi, guest in enumerate(guests):
-        families.setdefault(guest.family_id, []).append(gi)
-    for members in families.values():
-        for left, right in zip(members, members[1:]):
-            check_budget()
-            shared_tables = [
-                ti for ti in guest_allowed[left] if (right, ti) in x
-            ]
-            for ti in shared_tables:
-                if len(guest_allowed[left]) == 1 or len(guest_allowed[right]) == 1:
-                    # A fixed neighbor turns this pair reward into a unary term.
-                    free = right if len(guest_allowed[left]) == 1 else left
-                    obj_vars.append(x[free, ti])
-                    obj_coeffs.append(FAMILY_COHESION_BONUS)
-                    continue
-                same = model.NewBoolVar("")
-                model.Add(same <= x[(left, ti)])
-                model.Add(same <= x[(right, ti)])
-                obj_vars.append(same)
-                obj_coeffs.append(FAMILY_COHESION_BONUS)
-                same_vars.append((left, right, ti, same))
-
+    for left, right, weight in _rewards(guests):
+        check_budget()
+        shared_tables = [
+            ti for ti in guest_allowed[left] if (right, ti) in x
+        ]
+        for ti in shared_tables:
+            if len(guest_allowed[left]) == 1 or len(guest_allowed[right]) == 1:
+                # A fixed neighbor turns this pair reward into a unary term.
+                free = right if len(guest_allowed[left]) == 1 else left
+                obj_vars.append(x[free, ti])
+                obj_coeffs.append(weight)
+                continue
+            same = model.NewBoolVar("")
+            model.Add(same <= x[(left, ti)])
+            model.Add(same <= x[(right, ti)])
+            obj_vars.append(same)
+            obj_coeffs.append(weight)
+            same_vars.append((left, right, ti, same))
     model.Maximize(cp_model.LinearExpr.WeightedSum(obj_vars, obj_coeffs))
     return model, x, same_vars
 
@@ -721,18 +811,14 @@ def _sa_polish_initial(
         [math.hypot(a.x - b.x, a.y - b.y) for b in tables] for a in tables
     ]
     partners = _partners(guests)
-    # Precompute consecutive family neighbors for O(1) cohesion delta
-    families: dict[str, list[int]] = {}
-    for gi, g in enumerate(guests):
-        families.setdefault(g.family_id, []).append(gi)
-    cohesion_neighbors: list[list[int]] = [[] for _ in range(n_guests)]
-    for members in families.values():
-        for left, right in zip(members, members[1:]):
-            cohesion_neighbors[left].append(right)
-            cohesion_neighbors[right].append(left)
+    cohesion_neighbors = [[] for _ in guests]
+    for left, right, weight in _rewards(guests):
+        cohesion_neighbors[left].append((right, weight))
+        cohesion_neighbors[right].append((left, weight))
+    protected = {i for group in _companions(guests) for i in group}
 
     soft_table = _initial_scores(guests, tables)
-    movable = [gi for gi, g in enumerate(guests) if not g.is_pinned]
+    movable = [gi for gi, g in enumerate(guests) if not g.is_pinned and gi not in protected]
     if not movable:
         return current
 
@@ -756,6 +842,8 @@ def _sa_polish_initial(
     current_score = _score_assignment(guests, tables, current, "initial")
     best = dict(current)
     best_score = current_score
+    # Prefer a more even distribution only when the seating scores tie.
+    imbalance = best_imbalance = sum(n * n for n in guest_counts)
 
     deadline = time.perf_counter() + budget_seconds
     temp = 120.0
@@ -776,25 +864,26 @@ def _sa_polish_initial(
                 continue
 
             delta = soft_table[gi][new_ti] - soft_table[gi][old_ti]
-            delta += 2 * INITIAL_BALANCE_WEIGHT * (guest_counts[old_ti] - guest_counts[new_ti] - 1)
-            for nb in cohesion_neighbors[gi]:
+            for nb, weight in cohesion_neighbors[gi]:
                 nb_ti = current[nb]
                 if nb_ti == new_ti:
-                    delta += FAMILY_COHESION_BONUS
+                    delta += weight
                 if nb_ti == old_ti:
-                    delta -= FAMILY_COHESION_BONUS
+                    delta -= weight
 
             if delta >= 0 or rng.random() < math.exp(delta / max(temp, 1.0)):
                 current[gi] = new_ti
                 units_used[old_ti] -= g.seat_units
                 units_used[new_ti] += g.seat_units
+                imbalance += 2 * (guest_counts[new_ti] - guest_counts[old_ti] + 1)
                 guest_counts[old_ti] -= 1
                 guest_counts[new_ti] += 1
                 if g.needs_wheelchair:
                     wc_used[old_ti] -= 1
                     wc_used[new_ti] += 1
                 current_score += delta
-                if current_score > best_score:
+                if (current_score, -imbalance) > (best_score, -best_imbalance):
+                    best_imbalance = imbalance
                     best_score = current_score
                     best = dict(current)
         else:
@@ -822,22 +911,22 @@ def _sa_polish_initial(
                 + soft_table[g2][t1]
                 - soft_table[g2][t2]
             )
-            for nb in cohesion_neighbors[g1]:
+            for nb, weight in cohesion_neighbors[g1]:
                 if nb == g2:  # Swapping family neighbors preserves their equality.
                     continue
                 nb_ti = current[nb]
                 if nb_ti == t2:
-                    delta += FAMILY_COHESION_BONUS
+                    delta += weight
                 if nb_ti == t1:
-                    delta -= FAMILY_COHESION_BONUS
-            for nb in cohesion_neighbors[g2]:
+                    delta -= weight
+            for nb, weight in cohesion_neighbors[g2]:
                 if nb == g1:
                     continue
                 nb_ti = current[nb]
                 if nb_ti == t1:
-                    delta += FAMILY_COHESION_BONUS
+                    delta += weight
                 if nb_ti == t2:
-                    delta -= FAMILY_COHESION_BONUS
+                    delta -= weight
 
             if delta >= 0 or rng.random() < math.exp(delta / max(temp, 1.0)):
                 current[g1], current[g2] = t2, t1
@@ -846,7 +935,8 @@ def _sa_polish_initial(
                 wc_used[t1] += w2 - w1
                 wc_used[t2] += w1 - w2
                 current_score += delta
-                if current_score > best_score:
+                if (current_score, -imbalance) > (best_score, -best_imbalance):
+                    best_imbalance = imbalance
                     best_score = current_score
                     best = dict(current)
 
@@ -938,13 +1028,14 @@ def _recover(guests: list[Guest], tables: list[Table], mode: str,
              deadline: float) -> Optional[dict[int, int]]:
     """Exact feasibility reduction after checking aggregate capacity.
 
-    Only pinned guests, conflict endpoints and wheelchairs constrain placement.
+    Pins, required companions, conflict endpoints and wheelchairs constrain placement.
     Everyone else takes one interchangeable unit. Any feasible core extends to
     a complete plan by filling remaining units, even at full occupancy.
     """
     partners = _partners(guests)
+    required = {i for group in _companions(guests) for i in group}
     core = [i for i, g in enumerate(guests)
-            if g.needs_wheelchair or partners[i] or (g.is_pinned and g.current_table_id)]
+            if i in required or g.needs_wheelchair or partners[i] or (g.is_pinned and g.current_table_id)]
     status, solution = _run_cpsat([guests[i] for i in core], tables, mode,
                                   deadline, feasibility_only=True)
     if status == cp_model.INFEASIBLE:
@@ -1016,6 +1107,9 @@ def _local_repair_locked_guests(
         if g.is_flexible and g.current_table_id in active_tables:
             continue
         locked.add(g.guest_id)
+    for a, b in _links(guests):
+        if guests[a].current_table_id != guests[b].current_table_id:
+            locked.difference_update((guests[a].guest_id, guests[b].guest_id))
     return locked
 
 
@@ -1031,6 +1125,7 @@ def solve(request: SolveRequest) -> SolveResponse:
         raise ValueError("Duplicate guest IDs")
     if len({t.table_id for t in tables}) != len(tables):
         raise ValueError("Duplicate table IDs")
+    _links(guests)  # Validate references before any search or capacity suggestions.
     original_assignments = {g.guest_id: g.current_table_id for g in guests}
 
     # Fast, exact infeasibility diagnoses (avoid burning the whole 3s budget).
@@ -1121,7 +1216,7 @@ def solve(request: SolveRequest) -> SolveResponse:
         if assignment is None:
             return _infeasible_response(
                 started, "No seating satisfies the pinned tables, accessibility, "
-                "capacity and conflict distances together.",
+                "capacity, required companions and conflict distances together.",
                 _constraint_conflict_details(tables, guests), guests,
             )
         plan = _materialise(guests, tables, assignment)
@@ -1179,15 +1274,9 @@ def _score_assignment(
     """Exact value of the SRS soft objective for a complete assignment."""
     score = sum(_soft_score(g, tables[assignment[i]], mode)
                 for i, g in enumerate(guests))
-    families: dict[str, list[int]] = {}
-    for gi, guest in enumerate(guests):
-        families.setdefault(guest.family_id, []).append(gi)
-    for members in families.values():
-        for left, right in zip(members, members[1:]):
-            if assignment[left] == assignment[right]:
-                score += FAMILY_COHESION_BONUS
-    if mode == "initial":
-        score -= INITIAL_BALANCE_WEIGHT * sum(count * count for count in guest_counts)
+    for left, right, weight in _rewards(guests):
+        if assignment[left] == assignment[right]:
+            score += weight
     return score
 
 
