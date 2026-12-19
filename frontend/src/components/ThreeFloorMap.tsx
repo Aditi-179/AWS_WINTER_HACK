@@ -1140,7 +1140,24 @@ function RoundTable({
     }
   });
   return (
-    <group position={p} scale={scale}>
+    <group
+      position={p}
+      scale={scale}
+      onPointerOver={(event) => {
+        event.stopPropagation();
+        document.body.style.cursor = "pointer";
+        onHover(t.table_id, event);
+      }}
+      onPointerMove={(event) => onHover(t.table_id, event)}
+      onPointerOut={() => {
+        document.body.style.cursor = "auto";
+        onHover(null);
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        onSelect(t.table_id);
+      }}
+    >
       {active && (
         <Disc
           p={[0, 0.035, 0]}
@@ -1168,20 +1185,6 @@ function RoundTable({
         position={[0, 0.41, 0]}
         castShadow
         receiveShadow
-        onPointerOver={(e) => {
-          e.stopPropagation();
-          document.body.style.cursor = "pointer";
-          onHover(t.table_id, e);
-        }}
-        onPointerMove={(e) => onHover(t.table_id, e)}
-        onPointerOut={() => {
-          document.body.style.cursor = "auto";
-          onHover(null);
-        }}
-        onClick={(e) => {
-          e.stopPropagation();
-          onSelect(t.table_id);
-        }}
       >
         <cylinderGeometry args={[R, R + 0.12, 0.8, 32]} />
         <meshStandardMaterial
@@ -1330,12 +1333,12 @@ function CameraRig({
 function AutoWalkRig({
   venue,
   tables,
-  world,
+  tableWorld,
   onComplete,
 }: {
   venue: VenueMetadata;
   tables: Table[];
-  world: (x: number, y: number) => [number, number];
+  tableWorld: (x: number, y: number) => [number, number];
   onComplete: () => void;
 }) {
   const { camera } = useThree();
@@ -1356,11 +1359,11 @@ function AutoWalkRig({
     const left = venue.size.width * 0.06;
     const right = venue.size.width * 0.94;
     const points = [left, (left + right) / 2, right].map((x) => {
-      const [wx, wz] = world(x, y);
+      const [wx, wz] = tableWorld(x, y);
       return new THREE.Vector3(wx, 1.65, wz);
     });
     return new THREE.CatmullRomCurve3(points);
-  }, [venue.wheelchair_aisles, venue.size, tables, world]);
+  }, [venue.wheelchair_aisles, venue.size, tables, tableWorld]);
   useFrame((_, delta) => {
     progress.current = Math.min(1, progress.current + Math.min(delta, 0.05) * 0.07);
     const position = path.getPointAt(progress.current);
@@ -1423,6 +1426,7 @@ function WalkRig({
   tables,
   venue,
   world,
+  tableWorld,
   tableScale,
   controls,
   active,
@@ -1433,6 +1437,7 @@ function WalkRig({
   tables: Table[];
   venue: VenueMetadata;
   world: (x: number, y: number) => [number, number];
+  tableWorld: (x: number, y: number) => [number, number];
   tableScale: number;
   controls: React.RefObject<PointerLockControlsImpl | null>;
   active: boolean;
@@ -1448,8 +1453,8 @@ function WalkRig({
   const right = useRef(new THREE.Vector3());
   const movement = useRef(new THREE.Vector3());
   const tablePositions = useMemo(
-    () => tables.map((t) => ({ id: t.table_id, point: world(t.x, t.y) })),
-    [tables, world],
+    () => tables.map((t) => ({ id: t.table_id, point: tableWorld(t.x, t.y) })),
+    [tables, tableWorld],
   );
   const stage = useMemo(() => world(venue.stage.x, venue.stage.y), [venue.stage, world]);
   const stageHalfWidth = Math.max(6, (venue.stage.width * W) / venue.size.width) / 2;
@@ -1642,6 +1647,26 @@ function Scene({
     ],
     [venue.size],
   );
+  const tableWorld = useMemo(() => {
+    if (!tables.length) return world;
+    const positions = tables.map((table) => world(table.x, table.y));
+    const xs = positions.map(([x]) => x);
+    const zs = positions.map(([, z]) => z);
+    const minX = Math.min(...xs), maxX = Math.max(...xs);
+    const minZ = Math.min(...zs), maxZ = Math.max(...zs);
+    const rows = new Map<number, number>();
+    tables.forEach((table) => rows.set(table.y, (rows.get(table.y) ?? 0) + 1));
+    const columns = Math.max(...rows.values());
+    const xSpan = maxX - minX, zSpan = maxZ - minZ;
+    // Bring sparse layouts in from the hall corners; keep dense layouts' spacing.
+    const xFactor = xSpan ? Math.min(1, Math.max(17, (columns - 1) * 4.6) / xSpan) : 1;
+    const zFactor = zSpan ? Math.min(1, Math.max(15, (rows.size - 1) * 5.1) / zSpan) : 1;
+    const centerX = (minX + maxX) / 2, centerZ = (minZ + maxZ) / 2;
+    return (x: number, y: number): [number, number] => {
+      const [wx, wz] = world(x, y);
+      return [centerX + (wx - centerX) * xFactor, centerZ + (wz - centerZ) * zFactor];
+    };
+  }, [tables, world]);
   const grouped = useMemo(() => {
     const m = new Map<string, Guest[]>();
     guests.forEach((g) => {
@@ -1669,7 +1694,7 @@ function Scene({
   }, [movedGuests]);
   // Custom halls can pack up to 80 tables into the same footprint.
   const tableScale = useMemo(() => {
-    const positions = tables.map((t) => world(t.x, t.y));
+    const positions = tables.map((t) => tableWorld(t.x, t.y));
     let closest = Infinity;
     for (let i = 0; i < positions.length; i++) {
       for (let j = i + 1; j < positions.length; j++) {
@@ -1684,13 +1709,13 @@ function Scene({
     }
     // Two chair rings span about 3.7 scaled units; leave a 1.2-unit passage.
     return Math.min(1, Math.max(0.24, (closest - 1.2) / 3.7));
-  }, [tables, world]);
+  }, [tables, tableWorld]);
   const seats = useMemo(
     () =>
       tables.flatMap((t) => {
         const gs = grouped.get(t.table_id) || [],
           n = Math.max(1, Math.floor(t.max_slot_units)),
-          [x, z] = world(t.x, t.y);
+          [x, z] = tableWorld(t.x, t.y);
         return Array.from({ length: n }, (_, i) => {
           const a = (i / n) * Math.PI * 2,
             g = gs[i];
@@ -1705,12 +1730,12 @@ function Scene({
           };
         });
       }),
-    [tables, grouped, world, moved, tableScale],
+    [tables, grouped, tableWorld, moved, tableScale],
   );
   const focus = useMemo(() => {
     const t = tables.find((t) => t.table_id === selectedTableId);
-    return t ? world(t.x, t.y) : null;
-  }, [tables, selectedTableId, world]);
+    return t ? tableWorld(t.x, t.y) : null;
+  }, [tables, selectedTableId, tableWorld]);
   const initials = (props.coupleNames || ["C", "T"])
     .map((name) => name.trim().charAt(0).toUpperCase())
     .join(" & ");
@@ -1754,7 +1779,7 @@ function Scene({
             </Text>
           ))}
       {tables.map((t) => {
-        const [x, z] = world(t.x, t.y);
+        const [x, z] = tableWorld(t.x, t.y);
         return (
           <RoundTable
             key={t.table_id}
@@ -1782,6 +1807,7 @@ function Scene({
           tables={tables}
           venue={venue}
           world={world}
+          tableWorld={tableWorld}
           tableScale={tableScale}
           controls={walkControls}
           active={walkActive}
@@ -1790,7 +1816,7 @@ function Scene({
           onInspect={inspect}
         />
       ) : view === "autowalk" ? (
-        <AutoWalkRig venue={venue} tables={tables} world={world} onComplete={onAutoWalkComplete} />
+        <AutoWalkRig venue={venue} tables={tables} tableWorld={tableWorld} onComplete={onAutoWalkComplete} />
       ) : (
         <CameraRig view={view} focus={focus} controls={controls} />
       )}
