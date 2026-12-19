@@ -1,49 +1,39 @@
 @import "tailwindcss";
 
-@keyframes venue-dash { to { stroke-dashoffset: -24; } }
-.venue-leader { animation: venue-dash 1.2s linear infinite; }
-
 :root {
-  --background: #07090e;
-  --foreground: #f5f5f4;
+  --ivory: #faf5dc; --ivory-light: #fffdf4; --sky: #9fc4d6;
+  --sky-light: #e8f1f4; --orange: #d94800; --orange-dark: #a83700;
+  --sand: #debb82; --ink: #302b27; --muted: #6c6259;
+  --line: #e6dac6; --surface: #fffdf5;
+  --background: var(--ivory-light); --foreground: var(--ink);
 }
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-display: var(--font-display);
-  --font-mono: var(--font-mono);
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans); --font-display: var(--font-display); --font-mono: var(--font-mono);
+  --color-stone-50: #241f1c; --color-stone-100: #302b27; --color-stone-200: #403831;
+  --color-stone-300: #554a41; --color-stone-400: #6c6259; --color-stone-500: #81756a;
+  --color-stone-600: #b5a99a; --color-stone-700: #d7c9b5; --color-stone-800: #e7dcc9;
+  --color-stone-900: #f5eddc; --color-stone-950: #fffdf5;
+  --color-amber-200: #a83700; --color-amber-300: #b83d00; --color-amber-400: #c84400; --color-amber-500: #d94800;
+  --color-sky-200: #315c71; --color-sky-300: #47788f; --color-sky-400: #76a9bf; --color-sky-500: #9fc4d6;
+  --color-cyan-200: #315c71; --color-cyan-300: #47788f; --color-cyan-400: #6d9db5;
+  --color-emerald-200: #21664d; --color-emerald-300: #267355; --color-emerald-400: #2b8060;
+  --color-rose-100: #8e2d38; --color-rose-200: #9e3440; --color-rose-300: #ad3b49;
 }
-
-body {
-  background:
-    radial-gradient(1200px 600px at 20% -10%, rgba(217, 119, 6, 0.12), transparent 60%),
-    radial-gradient(900px 500px at 85% 0%, rgba(245, 158, 11, 0.08), transparent 55%),
-    #07090e;
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
-}
-
-.font-display {
-  font-family: var(--font-display), Georgia, serif;
-}
-
-/* Subtle dark scrollbar for Inspector & Copilot lists */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(120, 113, 108, 0.45);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.55);
-}
+html { color-scheme: light; }
+body { background: var(--background); color: var(--foreground); font-family: var(--font-sans), system-ui, sans-serif; }
+.font-display { font-family: var(--font-display), Georgia, serif; }
+button, input, select, textarea { font: inherit; }
+button { min-height: 36px; }
+:focus-visible { outline: 3px solid var(--orange); outline-offset: 3px; }
+::placeholder { color: #81756a; }
+.app-shell [class*="bg-[#0b"], .app-shell [class*="bg-[#070"], .app-shell [class*="bg-slate-900"] { background-color: var(--surface) !important; }
+.app-shell [class*="bg-black/70"], .app-shell [class*="bg-black/75"] { background-color: rgb(48 43 39 / .48) !important; }
+.app-shell [class*="shadow-[0_"] { box-shadow: 0 12px 34px rgb(75 54 28 / .10) !important; }
+.app-shell [class*="border-amber"], .app-shell [class*="border-stone"] { border-color: var(--line); }
+.app-shell input, .app-shell select, .app-shell textarea { color: var(--ink); }
+.app-shell .venue-canvas { background-color: #e8f1f4 !important; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #f5eddc; }
+::-webkit-scrollbar-thumb { background: #cbb99e; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; transition-duration: .01ms !important; } }

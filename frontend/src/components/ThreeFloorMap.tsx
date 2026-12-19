@@ -1907,7 +1907,7 @@ export function ThreeFloorMap(props: Props) {
           />
         </svg>
       )}
-      <div className="absolute left-3 top-3 flex flex-wrap gap-1 rounded-xl border border-[#d9cbb7] bg-[#fffaf1]/95 p-1.5 text-[11px] shadow-md backdrop-blur">
+      <div className="absolute left-3 top-20 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1 rounded-xl border border-[#d9cbb7] bg-[#fffaf1]/95 p-1.5 text-[11px] shadow-md backdrop-blur sm:top-16">
         {(["top", "overview"] as const).map((v) => (
           <button
             key={v}

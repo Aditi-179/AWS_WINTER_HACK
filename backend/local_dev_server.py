@@ -219,8 +219,11 @@ def health() -> dict[str, str]:
 
 
 @app.get("/init")
-def init_event(num_tables: int = 44, num_guests: int = 400) -> dict[str, Any]:
+def init_event(num_tables: int = 44, num_guests: int = 400, layout_only: bool = False) -> dict[str, Any]:
     """Solved banquet layout (default 44 tables + 400 guests, or custom counts)."""
+    if layout_only and 4 <= num_tables <= 80:
+        return {"tables": [t.model_dump() for t in generate_custom_tables(num_tables)],
+                "venue": _venue_metadata()}
     if num_tables == 44 and num_guests == 400:
         return _initial_state()
 

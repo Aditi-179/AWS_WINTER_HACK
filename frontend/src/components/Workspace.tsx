@@ -1,0 +1,622 @@
+import { useState, useRef, useEffect } from "react";
+import { approve, loadEvent, type Plan } from "@/lib/events";
+import {
+  layout,
+  solveSeatingPlan,
+  applyOverrideOptionsToTables,
+  resolveLocalConflictDelta,
+} from "@/lib/eventStore";
+import { check } from "@/lib/roster";
+import type {
+  SolveResponse,
+  StructuredDelta,
+  OverrideOptions,
+} from "@/types/seating";
+import { DraftEditor, type Draft } from "./DraftEditor";
+import { ManualFallbackModal } from "./ManualFallbackModal";
+import { CopilotSidebar } from "./CopilotSidebar";
+import { FloorMap } from "./FloorMap";
+import { TopScoreboard } from "./TopScoreboard";
+
+type Change = {
+  raw: string | null;
+  delta: StructuredDelta | null;
+  options?: OverrideOptions;
+};
+const empty: Change = { raw: null, delta: null };
+export function Workspace({
+  initial,
+  back,
+}: {
+  initial: Awaited<ReturnType<typeof loadEvent>>;
+  back: () => void;
+}) {
+  const [{ event, history }, setData] = useState(initial);
+  const latest = history[0] as Plan | undefined;
+  const [draft, setDraft] = useState<Draft>(),
+    [view, setView] = useState<Plan>(),
+    [simulation, setSimulation] = useState<Plan>();
+  const [manual, setManual] = useState(false),
+    [chat, setChat] = useState(false),
+    [compare, setCompare] = useState(false);
+  const [busy, setBusy] = useState(""),
+    [error, setError] = useState(""),
+    [notice, setNotice] = useState("");
+  const [failed, setFailed] = useState<SolveResponse>(),
+    [last, setLast] = useState(empty),
+    [saveError, setSaveError] = useState("");
+  const [source, setSource] = useState(event.latest),
+    [reset, setReset] = useState(0);
+  const confirmation = useRef<HTMLDialogElement>(null),
+    lock = useRef(false),
+    revision = useRef(0);
+  const chosen = history.find((p) => p.version === source) ?? latest;
+  const map = simulation ? (compare ? latest : simulation) : view;
+  useEffect(() => {
+    function warn(e: BeforeUnloadEvent) {
+      if (draft) {
+        e.preventDefault();
+        e.returnValue = true;
+      }
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [draft]);
+  useEffect(
+    () => () => {
+      revision.current++;
+    },
+    [],
+  );
+  function update(next?: Draft) {
+    revision.current++;
+    setDraft(next);
+    setSimulation(undefined);
+    setView(undefined);
+    setCompare(false);
+    setFailed(undefined);
+    setError("");
+    setNotice("");
+    setSaveError("");
+    setLast(empty);
+  }
+  function copy(p: Plan): Draft {
+    return structuredClone({
+      event_id: event.id,
+      version: event.latest ?? 0,
+      tables: p.tables,
+      guests: p.guests,
+      venue: p.venue,
+      source: p.version,
+    });
+  }
+  async function rebuild(n: number) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy("Loading hall…");
+    setError("");
+    try {
+      const hall = await layout(n);
+      update({
+        ...hall,
+        event_id: event.id,
+        version: event.latest ?? 0,
+        guests: draft?.guests ?? [],
+        source: draft?.source ?? null,
+      });
+    } catch (e) {
+      setError(String(e));
+    } finally {
+      lock.current = false;
+      setBusy("");
+    }
+  }
+  async function solve(change: Change) {
+    if (lock.current) return;
+    const d = draft ?? (latest && copy(latest));
+    if (!d) return;
+    setChat(false);
+    setManual(false);
+    update(d);
+    const id = revision.current;
+    setLast(change);
+    window.scrollTo(0, 0);
+    const tables = applyOverrideOptionsToTables(
+      d.tables,
+      change.options ?? null,
+    );
+    const problems = check(d.guests, tables).errors;
+    if (
+      problems.length &&
+      !(d.guests.length === 0 && (change.delta?.add_families || change.raw))
+    ) {
+      setError(problems.join(" "));
+      return;
+    }
+    lock.current = true;
+    setBusy("Finding seats and verifying rules…");
+    try {
+      const res = await solveSeatingPlan({
+        event_id: event.id,
+        current_tables: d.tables,
+        current_guests: d.guests,
+        mode: d.guests.some((g) => g.current_table_id) ? "repair" : "initial",
+        raw_message: change.raw,
+        structured_delta:
+          change.delta ??
+          (change.raw ? resolveLocalConflictDelta(change.raw, d.guests) : {}),
+        override_options: change.options ?? {},
+      });
+      if (id !== revision.current) return;
+      if (res.status === "INFEASIBLE") {
+        setFailed(res);
+        setError(res.explanation);
+        return;
+      }
+      if (
+        res.status !== "FEASIBLE" ||
+        !res.verified ||
+        !res.metrics ||
+        !res.updated_guests.length ||
+        res.updated_guests.some((g) => !g.current_table_id) ||
+        check(res.updated_guests, tables).errors.length
+      )
+        throw Error(
+          "Could not verify this plan. Review guest rules and retry.",
+        );
+      const old = new Map(latest?.guests.map((g) => [g.guest_id, g]));
+      const moves = res.updated_guests
+        .filter(
+          (g) => old.get(g.guest_id)?.current_table_id !== g.current_table_id,
+        )
+        .map((g) => ({
+          guest_id: g.guest_id,
+          name: g.name,
+          from_table_id: old.get(g.guest_id)?.current_table_id ?? null,
+          to_table_id: g.current_table_id!,
+          reason:
+            res.moved_guests.find((m) => m.guest_id === g.guest_id)?.reason ??
+            "",
+        }));
+      const removed = (latest?.guests ?? [])
+        .filter(
+          (g) => !res.updated_guests.some((x) => x.guest_id === g.guest_id),
+        )
+        .map((g) => g.name + " · " + g.guest_id);
+      verifiedRevision.current = id;
+      setSimulation({
+        ...d,
+        tables,
+        guests: res.updated_guests,
+        version: (event.latest ?? 0) + 1,
+        approvedAt: null,
+        metrics: res.metrics,
+        moves,
+        removed,
+        summary: res.explanation,
+      });
+    } catch (e) {
+      if (id === revision.current) setError(String(e));
+    } finally {
+      lock.current = false;
+      setBusy("");
+    }
+  }
+  const verifiedRevision = useRef(-1);
+  async function handleSave() {
+    if (
+      !simulation ||
+      lock.current ||
+      simulation.event_id !== event.id ||
+      verifiedRevision.current !== revision.current ||
+      !draft ||
+      simulation.version !== (event.latest ?? 0) + 1
+    )
+      return;
+    lock.current = true;
+    setBusy("Saving…");
+    try {
+      const plan = { ...simulation, approvedAt: new Date().getTime() };
+      const updated = await approve(plan, event.latest);
+      confirmation.current?.close();
+      setData({ event: updated, history: [plan, ...history] });
+      setSource(plan.version);
+      update();
+      setNotice("Version " + plan.version + " saved in this browser.");
+    } catch (e) {
+      setSaveError(String(e));
+    } finally {
+      lock.current = false;
+      setBusy("");
+    }
+  }
+  function proposalDraft() {
+    if (!simulation || !draft) return draft;
+    const original = new Map(
+      draft.guests.map((g) => [g.guest_id, g.current_table_id]),
+    );
+    return {
+      ...draft,
+      tables: simulation.tables,
+      guests: simulation.guests.map((g) => ({
+        ...g,
+        current_table_id: g.is_pinned
+          ? g.current_table_id
+          : (original.get(g.guest_id) ?? null),
+      })),
+    };
+  }
+  const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
+  const previous = history.find((p) => p.version === draft?.source);
+  return (
+    <div className="app-shell">
+      <header className="bar">
+        <button
+          disabled={!!busy}
+          onClick={() => {
+            if (!draft || confirm("Leave and discard unsaved work?")) back();
+          }}
+        >
+          ← My Events
+        </button>
+        <strong className="brand">{event.name}</strong>
+        <span>
+          {event.latest === null
+            ? "No approved plan"
+            : "Approved v" + event.latest}{" "}
+          · Saved in this browser
+        </span>
+        {!simulation &&
+          (latest || draft) &&
+          !busy &&
+          (!view || view === latest) && (
+            <>
+              <button onClick={() => setChat(true)}>
+                Planner copilot · RSVP
+              </button>
+              <button onClick={() => setManual(true)}>
+                Families & relationships
+              </button>
+            </>
+          )}
+      </header>
+      {notice && (
+        <p role="status" className="flash">
+          {notice}
+        </p>
+      )}
+      {busy && (
+        <p role="status" className="flash">
+          {busy}
+        </p>
+      )}
+      {map ? (
+        <>
+          <div className="bar">
+            {simulation ? (
+              <>
+                <strong>Simulation · Unsaved</strong>
+                {latest && (
+                  <button onClick={() => setCompare(!compare)}>
+                    {compare ? "Show proposed" : "Show approved"}
+                  </button>
+                )}
+                <button onClick={() => update(proposalDraft())}>
+                  Edit Draft
+                </button>
+                <button
+                  onClick={() => {
+                    update();
+                    setNotice(
+                      "Proposal discarded. Your approved plan is unchanged.",
+                    );
+                  }}
+                >
+                  Deny / Discard
+                </button>
+                <button
+                  className="primary"
+                  disabled={compare}
+                  onClick={() => confirmation.current?.showModal()}
+                >
+                  Approve Plan
+                </button>
+              </>
+            ) : (
+              <>
+                <button onClick={() => setView(undefined)}>
+                  Event overview
+                </button>
+                <button onClick={() => update(copy(map))}>
+                  Customize Seating
+                </button>
+              </>
+            )}
+            <TopScoreboard plan={map} proposed={map === simulation} />
+          </div>
+          <FloorMap
+            key={map === simulation ? "preview" : map.version}
+            tables={map.tables}
+            guests={map.guests}
+            venue={map.venue}
+            movedGuests={map.moves}
+            isPreviewMode={map === simulation}
+          />
+        </>
+      ) : (
+        <main className="desk">
+          {error && (
+            <section role="alert">
+              {failed && (
+                <h3>Infeasible · {failed.infeasible_details?.bottleneck}</h3>
+              )}
+              {error}
+              {failed?.infeasible_details?.options
+                .filter(
+                  (o) =>
+                    o.override_payload.convert_tables_for_wheelchair?.length ||
+                    o.override_payload.double_wheelchair_tables?.length,
+                )
+                .map((o) => (
+                  <button
+                    key={o.option_id}
+                    onClick={() =>
+                      solve({ ...last, options: o.override_payload })
+                    }
+                  >
+                    {o.title} · {o.impact}
+                  </button>
+                ))}
+              {failed ? (
+                <p>Review hall settings and guest rules below.</p>
+              ) : (
+                draft && (
+                  <button onClick={() => solve(last)}>Retry solve</button>
+                )
+              )}
+            </section>
+          )}
+          <fieldset disabled={!!busy}>
+            {!draft ? (
+              <>
+                <h1>{event.name}</h1>
+                <p>
+                  {[event.couple, event.date, event.venue]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </p>
+                {latest && (
+                  <section>
+                    <h2>Approved plan · v{latest.version}</h2>
+                    <p>
+                      {event.guests} guests · {event.tables} tables
+                    </p>
+                    <button className="primary" onClick={() => setView(latest)}>
+                      View Approved Plan
+                    </button>
+                    <details>
+                      <summary>Version History</summary>
+                      {history.map((p) => (
+                        <div key={p.version} className="line">
+                          <span>
+                            v{p.version} ·{" "}
+                            {p.approvedAt
+                              ? new Date(p.approvedAt).toLocaleString()
+                              : "Migrated"}{" "}
+                            ·{" "}
+                            {p.source === null
+                              ? "New layout"
+                              : "From v" + p.source}
+                          </span>
+                          <button onClick={() => setView(p)}>
+                            View v{p.version}
+                          </button>
+                          <button onClick={() => update(copy(p))}>
+                            Use v{p.version}
+                          </button>
+                        </div>
+                      ))}
+                    </details>
+                  </section>
+                )}
+                <h2>Customize Seating</h2>
+                <div className="columns">
+                  <section>
+                    <h3>Use previous</h3>
+                    {latest ? (
+                      <label>
+                        Source version
+                        <select
+                          value={source ?? ""}
+                          onChange={(e) => setSource(Number(e.target.value))}
+                        >
+                          {history.map((p) => (
+                            <option key={p.version} value={p.version}>
+                              Version {p.version}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ) : (
+                      <p>Approve a plan to reuse its layout and roster.</p>
+                    )}
+                    <button
+                      disabled={!chosen}
+                      onClick={() => chosen && update(copy(chosen))}
+                    >
+                      Use previous
+                    </button>
+                  </section>
+                  <section>
+                    <h3>New custom</h3>
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        rebuild(
+                          Number(new FormData(e.currentTarget).get("count")),
+                        );
+                      }}
+                    >
+                      <label>
+                        Tables · 4–80
+                        <input
+                          name="count"
+                          type="number"
+                          required
+                          min={4}
+                          max={80}
+                          defaultValue={44}
+                        />
+                      </label>
+                      <button className="primary">New custom</button>
+                    </form>
+                  </section>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="line">
+                  <h2>
+                    Seating draft ·{" "}
+                    {previous ? "From v" + previous.version : "New hall"}
+                  </h2>
+                  <button
+                    onClick={() => {
+                      if (confirm("Reset this draft?")) {
+                        setReset(reset + 1);
+                        if (previous) update(copy(previous));
+                        else update();
+                      }
+                    }}
+                  >
+                    Reset Draft
+                  </button>
+                  <button
+                    onClick={() => {
+                      if (confirm("Discard unsaved draft?")) update();
+                    }}
+                  >
+                    Cancel draft
+                  </button>
+                </div>
+                <DraftEditor
+                  key={reset}
+                  draft={draft}
+                  change={update}
+                  saved={(previous ?? latest)?.guests}
+                  generate={() => solve(empty)}
+                  resize={rebuild}
+                  manual={() => setManual(true)}
+                />
+              </>
+            )}
+          </fieldset>
+        </main>
+      )}
+      {manual && (
+        <Overlay
+          label="Families and relationships"
+          close={() => setManual(false)}
+        >
+          <ManualFallbackModal
+            guests={(draft ?? latest)?.guests ?? []}
+            isOpen
+            isLoading={!!busy}
+            onClose={() => setManual(false)}
+            onSubmitDelta={(delta) => solve({ raw: null, delta })}
+          />
+        </Overlay>
+      )}
+      {chat && (
+        <Overlay label="Planner copilot" close={() => setChat(false)}>
+          <div className="ml-auto h-full max-w-lg overflow-auto bg-white p-4">
+            <button onClick={() => setChat(false)}>Close copilot</button>
+            <CopilotSidebar
+              activityStage="idle"
+              isLoading={false}
+              errorMessage={null}
+              onSubmitPrompt={(raw) => solve({ raw, delta: null })}
+            />
+          </div>
+        </Overlay>
+      )}
+      <dialog
+        ref={confirmation}
+        aria-label="Confirm approval"
+        onCancel={(e) => {
+          if (lock.current) e.preventDefault();
+        }}
+      >
+        <h2>
+          Save version {simulation?.version} of {event.name}?
+        </h2>
+        <p>
+          {moved} existing guests will move ·{" "}
+          {(simulation?.moves.length ?? 0) - moved} added ·{" "}
+          {simulation?.removed.length} removed. All proposed table and guest
+          settings will be saved.
+        </p>
+        {saveError && (
+          <>
+            <p role="alert">{saveError}</p>
+            <button
+              disabled={!!busy}
+              onClick={async () => {
+                if (lock.current) return;
+                lock.current = true;
+                setBusy("Reloading event…");
+                try {
+                  const data = await loadEvent(event.id);
+                  setData(data);
+                  setSource(data.event.latest);
+                  confirmation.current?.close();
+                  update(proposalDraft());
+                  setNotice(
+                    "Latest version loaded. Review your retained draft and generate again.",
+                  );
+                } catch (e) {
+                  setSaveError(String(e));
+                } finally {
+                  lock.current = false;
+                  setBusy("");
+                }
+              }}
+            >
+              Reload and reapply draft
+            </button>
+          </>
+        )}
+        <button disabled={!!busy} onClick={() => confirmation.current?.close()}>
+          Back to Simulation
+        </button>{" "}
+        <button disabled={!!busy} className="primary" onClick={handleSave}>
+          {saveError ? "Retry Save" : "Confirm & Save"}
+        </button>
+      </dialog>
+    </div>
+  );
+}
+
+function Overlay({
+  label,
+  close,
+  children,
+}: {
+  label: string;
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  return (
+    <dialog className="overlay" aria-label={label} ref={ref} onCancel={close}>
+      {children}
+    </dialog>
+  );
+}

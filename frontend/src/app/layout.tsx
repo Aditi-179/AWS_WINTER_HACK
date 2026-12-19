@@ -38,9 +38,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${cormorant.variable} ${jetbrainsMono.variable} h-full antialiased dark`}
+      className={`${plusJakarta.variable} ${cormorant.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#07090e] text-stone-100 font-sans selection:bg-amber-400/30 selection:text-amber-100">
+      <body className="min-h-full flex flex-col bg-background text-foreground font-sans selection:bg-amber-400/30">
         {children}
       </body>
     </html>

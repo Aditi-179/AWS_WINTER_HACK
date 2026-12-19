@@ -220,12 +220,12 @@ export function FloorMap({
       className={
         isFullscreen
           ? "fixed inset-0 z-50 flex flex-col bg-[#070b14]"
-          : "relative flex flex-col rounded-2xl border border-amber-500/20 bg-[#0b0f19]/90 backdrop-blur-xl shadow-[0_24px_60px_rgba(0,0,0,0.55)] overflow-hidden"
+          : "relative flex flex-col overflow-hidden bg-[#0b0f19]"
       }
     >
       {/* Map Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/75 px-4 py-2.5">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
+        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
           {/* 2D / 3D View Toggle */}
           <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
             <button
@@ -281,9 +281,11 @@ export function FloorMap({
             </button>
           )}
 
+          <details className="relative group"><summary className="cursor-pointer list-none rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold">Layers {thermalView || uncleRadar ? "• active" : "⌄"}</summary><div className="absolute left-0 top-full z-30 mt-2 flex min-w-56 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-xl">
           <button
             type="button"
             onClick={() => setThermalView((v) => !v)}
+            aria-pressed={thermalView}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               thermalView
                 ? "bg-amber-500/20 border-amber-400/60 text-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
@@ -297,6 +299,7 @@ export function FloorMap({
           <button
             type="button"
             onClick={() => setUncleRadar((v) => !v)}
+            aria-pressed={uncleRadar}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               uncleRadar
                 ? "bg-rose-500/20 border-rose-400/60 text-rose-200 shadow-[0_0_16px_rgba(244,63,94,0.2)]"
@@ -306,10 +309,11 @@ export function FloorMap({
             <Radar className="h-3.5 w-3.5" />
             Uncle Conflict Radar
           </button>
+          </div></details>
         </div>
 
         {/* Legend */}
-        <div className="flex flex-wrap items-center gap-3.5 text-[11px] text-stone-300">
+        <div className="pointer-events-auto hidden flex-wrap items-center gap-3.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]/95 px-3 py-2 text-[11px] text-stone-300 shadow-lg backdrop-blur xl:flex">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-[#fbbf24] shadow-[0_0_6px_rgba(251,191,36,0.6)]" />
             Elderly
@@ -335,11 +339,11 @@ export function FloorMap({
 
       {/* 3D Walkthrough or 2D SVG Canvas */}
       <div
-        className={`relative w-full bg-[#070a12] ${
+        className={`venue-canvas relative w-full bg-[#070a12] ${
           viewMode === "3d"
             ? isFullscreen
               ? "flex-1 min-h-0"
-              : "h-[calc(100vh-148px)] min-h-[680px]"
+              : "h-[calc(100dvh-130px)] min-h-[520px]"
             : "p-2 sm:p-3"
         }`}
       >
@@ -360,9 +364,9 @@ export function FloorMap({
         ) : (
           <svg
             viewBox="0 0 1000 700"
-            className="w-full h-auto block select-none"
+            className="w-full h-auto block select-none max-sm:mt-16"
             role="img"
-            aria-label="Baithak 44-Table Winter Banquet Floor Map"
+            aria-label={`Baithak ${tables.length}-table banquet floor map`}
           >
           <defs>
             <pattern
@@ -757,7 +761,7 @@ export function FloorMap({
 
         {/* Clickable Table Inspector Drawer */}
         {selectedTable && (
-          <div className="absolute right-5 top-5 z-20 w-80 max-w-[calc(100%-2.5rem)] rounded-2xl border border-amber-500/30 bg-[#0b0f1a]/95 backdrop-blur-xl p-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
+          <div className="absolute right-5 top-5 z-30 max-h-[90%] overflow-auto w-80 max-w-[calc(100%-2.5rem)] rounded-2xl border border-amber-500/30 bg-[#0b0f1a]/95 backdrop-blur-xl p-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
             <div className="flex items-start justify-between gap-2 border-b border-stone-800 pb-2.5">
               <div>
                 <div className="flex items-center gap-2">

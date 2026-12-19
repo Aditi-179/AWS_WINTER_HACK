@@ -1,0 +1,250 @@
+.app-shell {
+  min-height: 100dvh;
+  background: #fcf8e9;
+}
+.bar,
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+}
+.bar {
+  padding: 10px 3%;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+.bar > svg,
+.welcome svg {
+  color: var(--orange-dark);
+}
+.brand,
+.desk h1,
+.desk h2,
+dialog h2,
+.paper strong {
+  font:
+    700 32px/1.1 var(--font-display),
+    Georgia,
+    serif;
+  overflow-wrap: anywhere;
+}
+.brand,
+.line > :first-child {
+  margin-right: auto;
+}
+.desk {
+  width: min(1120px, 94%);
+  margin: 36px auto;
+  padding-bottom: 50px;
+}
+.desk h1 {
+  font-size: 48px;
+}
+.desk h2,
+.desk h3,
+dialog h2 {
+  margin: 12px 0;
+}
+.desk h3,
+.report h3 {
+  font-weight: 700;
+  font-size: 17px;
+}
+.desk p,
+dialog p,
+.report p,
+.flash {
+  margin: 12px 0;
+  font-size: 14px;
+  color: #625140;
+  overflow-wrap: anywhere;
+}
+.flash {
+  padding: 12px 4%;
+  background: #dceef1;
+  margin: 0;
+}
+.desk section,
+.report section,
+.desk .paper,
+dialog {
+  padding: 24px;
+  background: var(--surface);
+  border-radius: 18px;
+  border: 1px solid #d7c5a9;
+  box-shadow: 0 6px 20px #694a2310;
+  margin-top: 18px;
+  min-width: 0;
+}
+.app-shell dialog {
+  margin: auto;
+  width: min(480px, 94%);
+  max-height: 90dvh;
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: #32271b80;
+}
+.desk .welcome {
+  text-align: center;
+  padding: 70px 8%;
+  background: var(--sky-light);
+}
+.welcome svg {
+  margin: auto;
+}
+.columns,
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+.desk .paper {
+  display: flex;
+  flex-direction: column;
+  align-items: start;
+  text-align: left;
+  font-weight: 500;
+  gap: 14px;
+  white-space: normal;
+}
+.paper span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.paper b,
+.desk a,
+.report summary,
+.desk summary {
+  color: var(--orange-dark);
+}
+.desk a {
+  text-decoration: underline;
+}
+.desk label,
+.app-shell dialog label {
+  display: grid;
+  gap: 6px;
+  margin: 12px 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.desk input,
+.desk select,
+dialog input {
+  border: 1px solid #ad9981;
+  background: white;
+  min-width: 0;
+  width: 100%;
+  padding: 10px;
+  border-radius: 9px;
+  font-size: 14px;
+}
+.desk input[type="search"] {
+  margin-top: 20px;
+  max-width: 420px;
+}
+.desk .line input {
+  width: 95px;
+}
+.drop {
+  background: var(--sky-light);
+  padding: 14px;
+  border: 1px dashed #63899a;
+  border-radius: 12px;
+  font-size: 13px;
+}
+.scroll {
+  max-height: 300px;
+  overflow: auto;
+}
+.desk table {
+  font-size: 13px;
+  text-align: left;
+  width: 100%;
+}
+.desk :is(td, th) {
+  border-bottom: 1px solid var(--line);
+  padding: 9px;
+}
+.desk summary,
+.report summary {
+  cursor: pointer;
+  font-size: 14px;
+  padding: 10px 0;
+  font-weight: 600;
+}
+:is(.desk, .bar, dialog) button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  border: 1px solid #c7b392;
+  background: white;
+  padding: 10px 14px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-weight: 600;
+  margin: 3px 0;
+}
+:is(.desk, .bar, dialog) button:hover {
+  background: var(--sky-light);
+}
+.app-shell button.primary {
+  background: #b83d00;
+  color: white;
+  border-color: #a83700;
+}
+.app-shell button:disabled,
+.desk fieldset:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.app-shell [role="alert"] {
+  background: #ffede5;
+  color: #842a16;
+  border-radius: 10px;
+  padding: 12px;
+}
+.report section {
+  position: absolute;
+  z-index: 35;
+  right: 2%;
+  max-height: 65dvh;
+  overflow: auto;
+  width: min(460px, 96%);
+  margin: 0;
+}
+@media (max-width: 650px) {
+  .desk {
+    margin-top: 18px;
+  }
+  .desk section {
+    padding: 15px;
+  }
+  .bar {
+    gap: 5px;
+  }
+  .brand {
+    font-size: 23px;
+  }
+  .bar button {
+    padding: 8px;
+    font-size: 12px;
+  }
+  .desk h1 {
+    font-size: 36px;
+  }
+}
+.app-shell dialog.overlay {
+  width: 100%;
+  height: 100dvh;
+  max-height: 100dvh;
+  max-width: 100%;
+  background: transparent;
+  padding: 0;
+  border: 0;
+}

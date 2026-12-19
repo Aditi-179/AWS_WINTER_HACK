@@ -122,6 +122,8 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             query = event.get("queryStringParameters") or {}
             num_tables = int(query.get("num_tables", 44))
             num_guests = int(query.get("num_guests", 400))
+            if query.get("layout_only") == "true" and 4 <= num_tables <= 80:
+                return _proxy_response(200, {"tables": [t.model_dump() for t in generate_custom_tables(num_tables)]})
             return _proxy_response(200, _build_initial_event_state(num_tables, num_guests))
         except TimeoutError as exc:
             return _proxy_response(503, {"detail": str(exc)})

@@ -1126,6 +1126,24 @@ def solve(request: SolveRequest) -> SolveResponse:
     if len({t.table_id for t in tables}) != len(tables):
         raise ValueError("Duplicate table IDs")
     _links(guests)  # Validate references before any search or capacity suggestions.
+    ids = {g.guest_id for g in guests}
+    table_ids = {t.table_id for t in tables}
+    tags = {}
+    for g in guests:
+        if not all(s.strip() for s in (g.guest_id, g.family_id, g.name)):
+            raise ValueError("Guest ID, family ID and name are required")
+        if g.is_pinned and g.current_table_id not in table_ids:
+            return _infeasible_response(started, f"Invalid pin for {g.guest_id}",
+                                        _constraint_conflict_details(tables, guests), guests)
+        if any(other not in ids or other == g.guest_id for other in g.avoid_guest_ids):
+            raise ValueError(f"Invalid separation reference for {g.guest_id}")
+        tag = g.family_tags
+        if tag:
+            prior = tags.get(g.family_id)
+            if prior and (prior.side != tag.side or (prior.branch and tag.branch and prior.branch != tag.branch)):
+                raise ValueError(f"Contradictory tags for {g.family_id}")
+            if not prior or tag.branch:
+                tags[g.family_id] = tag
     original_assignments = {g.guest_id: g.current_table_id for g in guests}
 
     # Fast, exact infeasibility diagnoses (avoid burning the whole 3s budget).

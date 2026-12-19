@@ -13,92 +13,49 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
-const STORAGE_KEY = "baithak_v1_event_state";
-
-export function loadSavedEventState(): EventState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as EventState;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.tables) ||
-      !Array.isArray(parsed.guests) ||
-      parsed.tables.length === 0
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function saveEventState(state: EventState): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors in V1 local cache
-  }
-}
-
-export function clearEventState(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-}
-
-export async function fetchInitialEventState(
-  numTables?: number,
-  numGuests?: number
-): Promise<EventState> {
-  const params = new URLSearchParams();
-  if (numTables !== undefined) params.set("num_tables", String(numTables));
-  if (numGuests !== undefined) params.set("num_guests", String(numGuests));
-  const query = params.toString();
-  const url = `${API_BASE_URL}/init${query ? `?${query}` : ""}`;
-
-  const res = await fetch(url, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    let detail = "";
-    try {
-      const errJson = (await res.json()) as { detail?: string };
-      detail = errJson?.detail || "";
-    } catch {
-      detail = await res.text();
-    }
-    throw new Error(detail || `Failed to load /init (${res.status})`);
-  }
-  const data = (await res.json()) as EventState;
-  saveEventState(data);
-  return data;
+export async function layout(
+  count: number,
+): Promise<Pick<EventState, "tables" | "venue">> {
+  const response = await fetch(
+    API_BASE_URL + "/init?layout_only=true&num_tables=" + count,
+    { signal: AbortSignal.timeout(15000) },
+  );
+  if (!response.ok)
+    throw Error("Could not load hall. Check the table count and retry.");
+  const { tables, venue } = await response.json();
+  return { tables, venue };
 }
 
 export async function solveSeatingPlan(
-  request: SolveRequest
+  request: SolveRequest,
 ): Promise<SolveResponse> {
+  const body = JSON.stringify(request, (key, value) =>
+    key === "seat_units" ||
+    (key === "relationships" && value && !Object.keys(value).length)
+      ? undefined
+      : value,
+  );
+  if (
+    API_BASE_URL.startsWith("https://") &&
+    new TextEncoder().encode(body).length > 261900
+  )
+    throw Error(
+      "Request exceeds the workflow limit. Reduce roster size or use the local service.",
+    );
   const res = await fetch(`${API_BASE_URL}/seating/solve`, {
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify(request),
+    body,
   });
 
   if (!res.ok) {
     let message = `Solver request failed (${res.status})`;
     try {
-      const errJson = (await res.json()) as { detail?: string };
+      const errJson = (await res.clone().json()) as { detail?: string };
       if (errJson?.detail) message = errJson.detail;
     } catch {
       const text = await res.text();
@@ -133,7 +90,7 @@ export async function solveSeatingPlan(
  */
 export function applyOverrideOptionsToTables(
   tables: Table[],
-  overrides?: OverrideOptions | null
+  overrides?: OverrideOptions | null,
 ): Table[] {
   if (!overrides) return tables;
   const convertSet = new Set(overrides.convert_tables_for_wheelchair ?? []);
@@ -169,7 +126,7 @@ export function applyOverrideOptionsToTables(
  */
 export function resolveLocalConflictDelta(
   rawMessage: string,
-  guests: Guest[]
+  guests: Guest[],
 ): StructuredDelta | null {
   const lower = rawMessage.toLowerCase();
   const isConflictIntent =
@@ -178,7 +135,7 @@ export function resolveLocalConflictDelta(
 
   // Extract two surname/name tokens around "aur" / "and" / "vs"
   const pairMatch = rawMessage.match(
-    /([A-Za-z]+)(?:\s+uncle|\s+ji)?\s+(?:aur|and|&|vs)\s+([A-Za-z]+)/i
+    /([A-Za-z]+)(?:\s+uncle|\s+ji)?\s+(?:aur|and|&|vs)\s+([A-Za-z]+)/i,
   );
   if (!pairMatch) return null;
 
@@ -187,8 +144,7 @@ export function resolveLocalConflictDelta(
 
   const pickGuest = (query: string, excludeId?: string): Guest | undefined => {
     const matches = guests.filter(
-      (g) =>
-        g.guest_id !== excludeId && g.name.toLowerCase().includes(query)
+      (g) => g.guest_id !== excludeId && g.name.toLowerCase().includes(query),
     );
     if (matches.length === 0) return undefined;
     // Prefer an "Uncle" or non-elderly adult if available
@@ -212,10 +168,7 @@ export function resolveLocalConflictDelta(
  * Computes live scoreboard metrics directly from committed tables & guests
  * when no recent SolveResponse metrics are active (e.g. initial load / reset).
  */
-export function computeEventMetrics(
-  tables: Table[],
-  guests: Guest[]
-): Metrics {
+export function computeEventMetrics(tables: Table[], guests: Guest[]): Metrics {
   const tableById = new Map<string, Table>();
   for (const t of tables) tableById.set(t.table_id, t);
 
@@ -281,7 +234,7 @@ export function computeEventMetrics(
     elderlyInDraught * 10 + uncleConflicts * 20 + wheelchairViolations * 20;
   const happinessScore = Math.max(
     0,
-    Math.min(100, Math.round(92 * 0.4 + warmthPct * 0.6 - penalty))
+    Math.min(100, Math.round(92 * 0.4 + warmthPct * 0.6 - penalty)),
   );
 
   return {
