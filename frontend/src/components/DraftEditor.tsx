@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { GuestImport, Totals } from "./GuestUploadModal";
-import { capacity, spaces, check } from "@/lib/roster";
+import { capacity, spaces, reviewSetup, seatingSetup } from "@/lib/roster";
 import type { EventState, Guest, Table } from "@/types/seating";
 
 export type Draft = EventState & { source: number | null };
@@ -23,7 +23,8 @@ export function DraftEditor({
   const [checked, setChecked] = useState<Draft>(),
     [pending, setPending] = useState(false);
   const { guests, tables } = draft;
-  const { errors, warnings } = check(guests, tables);
+  const { errors, warnings } = reviewSetup(guests, tables);
+  const setup = seatingSetup(tables, guests);
   const setTables = (tables: Table[]) => change({ ...draft, tables });
   const roster = (guests: Guest[]) => change({ ...draft, guests });
   return (
@@ -35,6 +36,21 @@ export function DraftEditor({
             {tables.length} tables · {capacity(tables)} seat units ·{" "}
             {spaces(tables)} accessible positions
           </p>
+          {guests.length > 0 && setup.wheelchairs <= spaces(tables) && (
+            <p
+              className="rounded-lg bg-[var(--sky-light)] p-3"
+              aria-live="polite"
+            >
+              <b>
+                {setup.wheelchairs} wheelchair spaces in use · {setup.standard}{" "}
+                regular chairs
+              </b>
+              <br />
+              Each wheelchair uses two seat units.{" "}
+              {setup.returned > 0 &&
+                `${setup.returned / 2} unused wheelchair positions allow ${setup.returned} of those regular chairs.`}
+            </p>
+          )}
           <form
             onSubmit={(e) => {
               e.preventDefault();

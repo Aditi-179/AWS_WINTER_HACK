@@ -9,13 +9,16 @@ import {
   Map as MapIcon,
   Maximize2,
   Minimize2,
-  Radar,
+  ZoomIn, ZoomOut, Radar,
   ShieldAlert,
   ThermometerSnowflake,
   Wind,
   X,
 } from "lucide-react";
+import { OverheadDefs, OverheadSeat } from "./OverheadVenue";
+import { venueTheme as C } from "./venueTheme";
 import { ThreeFloorMap } from "@/components/ThreeFloorMap";
+import { seatingSetup, tablePlaces } from "@/lib/roster";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
@@ -51,12 +54,6 @@ const DEFAULT_VENUE: VenueMetadata = {
   size: { width: 1000, height: 700, units_per_meter: UNITS_PER_METER },
 };
 
-function getGuestDotColor(guest: Guest): string {
-  if (guest.needs_wheelchair) return "#22d3ee";
-  if (guest.is_elderly) return "#fbbf24";
-  if (guest.is_flexible) return "#34d399";
-  return "#e7e5e4";
-}
 
 function getPlacementReason(guest: Guest, table: Table): string {
   const reasons: string[] = [];
@@ -89,6 +86,24 @@ export function FloorMap({
   isPreviewMode,
 }: FloorMapProps) {
   const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [zoom, setZoom] = useState(1);
+  const viewport = React.useRef<HTMLDivElement>(null);
+  const center = React.useRef({ x: 0.5, y: 0.5 });
+  function changeZoom(next: number) {
+    const el = viewport.current;
+    if (!el) return;
+    center.current = {
+      x: (el.scrollLeft + el.clientWidth / 2) / el.scrollWidth,
+      y: (el.scrollTop + el.clientHeight / 2) / el.scrollHeight,
+    };
+    setZoom(next);
+  }
+  React.useLayoutEffect(() => {
+    const el = viewport.current;
+    if (!el) return;
+    el.scrollLeft = center.current.x * el.scrollWidth - el.clientWidth / 2;
+    el.scrollTop = center.current.y * el.scrollHeight - el.clientHeight / 2;
+  }, [zoom, viewMode]);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [thermalView, setThermalView] = useState(false);
   const [uncleRadar, setUncleRadar] = useState(false);
@@ -139,21 +154,22 @@ export function FloorMap({
     return grouped;
   }, [guests]);
 
-  const guestPositions = useMemo(() => {
-    const items: Array<{ guest: Guest; gx: number; gy: number }> = [];
-    for (const [tableId, seated] of guestsByTable.entries()) {
-      const table = tableMap.get(tableId);
-      if (!table) continue;
-      const count = seated.length;
-      seated.forEach((guest, idx) => {
-        const theta = (2 * Math.PI * idx) / Math.max(1, count) - Math.PI / 2;
-        const gx = table.x + SEAT_RING_RADIUS * Math.cos(theta);
-        const gy = table.y + SEAT_RING_RADIUS * Math.sin(theta);
-        items.push({ guest, gx, gy });
-      });
+  const overhead = useMemo(() => {
+    let spacing = 82;
+    for (const t of tables) {
+      for (const other of tables) {
+        if (t !== other) spacing = Math.min(spacing, Math.hypot(t.x-other.x,t.y-other.y));
+      }
     }
-    return items;
-  }, [guestsByTable, tableMap]);
+    const scale = Math.min(1, spacing / 82);
+    const settings = tables.map(table => {
+      const guests = guestsByTable.get(table.table_id) ?? [];
+      const places = tablePlaces(table, guests);
+      const seatScale = Math.min(1, 11 / table.max_slot_units);
+      return {table, guests, places, seatScale};
+    });
+    return {scale,settings};
+  },[tables,guestsByTable]);
 
   const conflictLines = useMemo(() => {
     if (!uncleRadar) return [];
@@ -210,6 +226,7 @@ export function FloorMap({
   const selectedGuests = selectedTable
     ? guestsByTable.get(selectedTable.table_id) ?? []
     : [];
+  const setup = seatingSetup(selectedTable ? [selectedTable] : [], selectedGuests);
   const selectedUsedUnits = selectedGuests.reduce(
     (sum, g) => sum + g.seat_units,
     0
@@ -225,11 +242,12 @@ export function FloorMap({
     >
       {/* Map Toolbar */}
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
-        <div className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
-          {/* 2D / 3D View Toggle */}
+        <div className="pointer-events-auto flex items-center gap-1 max-sm:[&_button]:px-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
+          {/* Map mode */}
           <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
             <button
               type="button"
+              aria-label="2D View"
               onClick={() => {
                 setViewMode("2d");
                 setIsFullscreen(false);
@@ -241,10 +259,11 @@ export function FloorMap({
               }`}
             >
               <MapIcon className="h-3.5 w-3.5" />
-              2D View
+              2D<span className="max-sm:sr-only"> View</span>
             </button>
             <button
               type="button"
+              aria-label="3D View"
               onClick={() => setViewMode("3d")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 viewMode === "3d"
@@ -270,18 +289,18 @@ export function FloorMap({
               {isFullscreen ? (
                 <>
                   <Minimize2 className="h-3.5 w-3.5" />
-                  Exit Full World
+                  <span className="max-sm:sr-only">Exit Full World</span>
                 </>
               ) : (
                 <>
                   <Maximize2 className="h-3.5 w-3.5" />
-                  Full 3D World
+                  <span className="max-sm:sr-only">Full 3D World</span>
                 </>
               )}
             </button>
           )}
 
-          <details className="relative group"><summary className="cursor-pointer list-none rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold">Layers {thermalView || uncleRadar ? "• active" : "⌄"}</summary><div className="absolute left-0 top-full z-30 mt-2 flex min-w-56 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-xl">
+          <details className="relative group"><summary className="cursor-pointer list-none rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold">Layers {thermalView || uncleRadar ? "• active" : "⌄"}</summary><div className="absolute right-0 top-full z-30 mt-2 flex min-w-56 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-xl">
           <button
             type="button"
             onClick={() => setThermalView((v) => !v)}
@@ -315,11 +334,11 @@ export function FloorMap({
         {/* Legend */}
         <div className="pointer-events-auto hidden flex-wrap items-center gap-3.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]/95 px-3 py-2 text-[11px] text-stone-300 shadow-lg backdrop-blur xl:flex">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#fbbf24] shadow-[0_0_6px_rgba(251,191,36,0.6)]" />
+            <span style={{backgroundColor:C.guestElderly}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             Elderly
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#22d3ee] shadow-[0_0_6px_rgba(34,211,238,0.6)]" />
+            <span style={{backgroundColor:C.guestWheelchair}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             Wheelchair (2u)
           </span>
           <span className="inline-flex items-center gap-1.5">
@@ -327,11 +346,11 @@ export function FloorMap({
             Conflict Uncle
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#34d399]" />
+            <span style={{backgroundColor:C.guestFlexible}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             Flexible
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#e7e5e4]" />
+            <span style={{backgroundColor:C.guestGeneral}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             General
           </span>
         </div>
@@ -339,7 +358,8 @@ export function FloorMap({
 
       {/* 3D Walkthrough or 2D SVG Canvas */}
       <div
-        className={`venue-canvas relative w-full bg-[#070a12] ${
+        style={{backgroundColor:C.canvasBackdrop}}
+        className={`venue-canvas relative w-full ${
           viewMode === "3d"
             ? isFullscreen
               ? "flex-1 min-h-0"
@@ -362,45 +382,50 @@ export function FloorMap({
             />
           </div>
         ) : (
-          <svg
+          <>
+          <div className="absolute bottom-4 right-4 z-10 flex rounded-xl border border-stone-700 bg-stone-950 p-1 shadow-lg">
+            <button aria-label="Zoom out" className="px-3 disabled:opacity-40" disabled={zoom===1} onClick={()=>changeZoom(zoom-.5)}><ZoomOut size={17}/></button>
+            <button aria-label="Fit venue" className="px-2 text-xs font-semibold" onClick={()=>changeZoom(1)}>{zoom===1?"Fit":Math.round(zoom*100)+"% · Fit"}</button>
+            <button aria-label="Zoom in" className="px-3 disabled:opacity-40" disabled={zoom===4} onClick={()=>changeZoom(zoom+.5)}><ZoomIn size={17}/></button>
+          </div>
+          <div ref={viewport} className="h-[max(440px,calc(100dvh-164px))] overflow-auto">
+          <svg style={{width:zoom*100+"%",height:zoom*100+"%"}}
             viewBox="0 0 1000 700"
-            className="w-full h-auto block select-none max-sm:mt-16"
-            role="img"
+            className="block select-none"
+            role="group"
             aria-label={`Baithak ${tables.length}-table banquet floor map`}
           >
           <defs>
-            <pattern
-              id="hallDotGrid"
-              width="24"
-              height="24"
-              patternUnits="userSpaceOnUse"
-            >
-              <circle cx="12" cy="12" r="0.8" fill="#1e293b" opacity="0.65" />
+            <OverheadDefs />
+            <pattern id="parquet" width="128" height="24" patternUnits="userSpaceOnUse">
+              <rect width="128" height="12" fill={C.woodLight} />
+              <rect x="64" width="64" height="12" fill={C.woodAlt} />
+              <path d="M0 0H128 M0 12H128 M64 0V12 M24 12V24 M88 12V24" stroke={C.woodSeam} strokeWidth="0.8"/>
             </pattern>
             <radialGradient id="stageGlow" cx="50%" cy="0%" r="70%">
-              <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.22" />
-              <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+              <stop offset="0%" stopColor={C.amber} stopOpacity="0.22" />
+              <stop offset="100%" stopColor={C.amber} stopOpacity="0" />
             </radialGradient>
             <radialGradient id="heaterGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#f59e0b" stopOpacity="0.48" />
+              <stop offset="0%" stopColor={C.amber} stopOpacity="0.48" />
               <stop offset="60%" stopColor="#d97706" stopOpacity="0.14" />
-              <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+              <stop offset="100%" stopColor={C.amber} stopOpacity="0" />
             </radialGradient>
             <radialGradient id="coldGlow" cx="50%" cy="50%" r="50%">
-              <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.38" />
-              <stop offset="100%" stopColor="#38bdf8" stopOpacity="0" />
+              <stop offset="0%" stopColor={C.guestWheelchair} stopOpacity="0.38" />
+              <stop offset="100%" stopColor={C.guestWheelchair} stopOpacity="0" />
             </radialGradient>
           </defs>
 
-          {/* Hall Floor & Subtle Blueprint Grid */}
+          {/* Timber flooring */}
           <rect
             x={8}
             y={8}
             width={984}
             height={684}
             rx={18}
-            fill="#090d18"
-            stroke="#292524"
+            fill={C.wood}
+            stroke={C.darkWood}
             strokeWidth={2}
           />
           <rect
@@ -409,10 +434,14 @@ export function FloorMap({
             width={980}
             height={680}
             rx={16}
-            fill="url(#hallDotGrid)"
+            fill="url(#parquet)" opacity={0.42}
           />
           <ellipse cx={500} cy={45} rx={360} ry={130} fill="url(#stageGlow)" />
 
+          <rect x="388" y="240" width="224" height="220" fill="url(#marbleTiles)" stroke={C.gold} strokeWidth="2" />
+          <g transform="translate(500 350)" opacity=".65">
+            {Array.from({length:12},(_,i)=><ellipse key={i} transform={`rotate(${i*30})`} cy="-13" rx="5" ry="14" fill="none" stroke={C.gold}/>)}
+          </g>
           {/* Wheelchair Wide Aisles */}
           {venue.wheelchair_aisles.map((aisle) => (
             <g key={aisle.id ?? `${aisle.x}-${aisle.y}`}>
@@ -422,9 +451,9 @@ export function FloorMap({
                 width={aisle.width}
                 height={aisle.height}
                 rx={10}
-                fill="#0d1526"
-                fillOpacity={0.7}
-                stroke="#06b6d4"
+                fill={C.windowGlass}
+                fillOpacity={0.38}
+                stroke={C.teal}
                 strokeOpacity={0.28}
                 strokeWidth={1.2}
                 strokeDasharray="8 6"
@@ -432,8 +461,8 @@ export function FloorMap({
               <text
                 x={aisle.x + 14}
                 y={aisle.y + 18}
-                fill="#22d3ee"
-                fillOpacity={0.6}
+                fill="#205451"
+                fillOpacity={1}
                 fontSize={9.5}
                 fontWeight={600}
                 letterSpacing={1.4}
@@ -451,9 +480,9 @@ export function FloorMap({
               width={venue.stage.width}
               height={54}
               rx={12}
-              fill="#291206"
+              fill={C.darkWood}
               fillOpacity={0.9}
-              stroke="#f59e0b"
+              stroke={C.amber}
               strokeWidth={1.6}
             />
             <rect
@@ -463,15 +492,15 @@ export function FloorMap({
               height={46}
               rx={9}
               fill="none"
-              stroke="#fbbf24"
-              strokeOpacity={0.35}
+              stroke={C.gold}
+              strokeOpacity={0.9}
               strokeWidth={0.8}
             />
             <text
               x={venue.stage.x}
               y={42}
               textAnchor="middle"
-              fill="#fef3c7"
+              fill={C.linenHighlight}
               fontSize={13}
               fontWeight={700}
               letterSpacing={2.5}
@@ -493,15 +522,15 @@ export function FloorMap({
                 cx={h.x}
                 cy={h.y}
                 r={15}
-                fill="#451a03"
-                stroke="#fbbf24"
+                fill={C.darkWood}
+                stroke={C.gold}
                 strokeWidth={1.5}
               />
               <text
                 x={h.x}
                 y={h.y + 4}
                 textAnchor="middle"
-                fill="#fef3c7"
+                fill={C.linenHighlight}
                 fontSize={10}
                 fontWeight={700}
               >
@@ -522,16 +551,16 @@ export function FloorMap({
                 width={84}
                 height={15}
                 rx={5}
-                fill="#082f49"
-                stroke="#38bdf8"
+                fill={C.windowGlass}
+                stroke={C.guestWheelchair}
                 strokeWidth={1.4}
               />
               <text
                 x={d.x}
                 y={674}
                 textAnchor="middle"
-                fill="#7dd3fc"
-                fontSize={9.5}
+                fill={C.wall}
+                fontSize={12}
                 fontWeight={700}
                 letterSpacing={1}
               >
@@ -540,7 +569,7 @@ export function FloorMap({
               {thermalView && (
                 <motion.path
                   d={`M ${d.x} 674 L ${d.x} 634 M ${d.x - 7} 644 L ${d.x} 634 L ${d.x + 7} 644`}
-                  stroke="#38bdf8"
+                  stroke={C.guestWheelchair}
                   strokeWidth={2}
                   fill="none"
                   strokeLinecap="round"
@@ -568,15 +597,15 @@ export function FloorMap({
                   width={10}
                   height={72}
                   rx={3}
-                  fill="#082f49"
-                  stroke="#38bdf8"
+                  fill={C.windowGlass}
+                  stroke={C.guestWheelchair}
                   strokeWidth={1.2}
                 />
                 <text
                   x={textX}
                   y={w.y + 4}
                   textAnchor={isLeft ? "start" : "end"}
-                  fill="#7dd3fc"
+                  fill={C.wall}
                   fontSize={9}
                   fontWeight={700}
                 >
@@ -586,93 +615,26 @@ export function FloorMap({
             );
           })}
 
-          {/* 44 Round Tables */}
-          {tables.map((table) => {
-            const seated = guestsByTable.get(table.table_id) ?? [];
-            const usedUnits = seated.reduce((acc, g) => acc + g.seat_units, 0);
-            const isSelected = selectedTableId === table.table_id;
-
-            let fill = "#161d2f";
-            let stroke = table.wheelchair_accessible ? "#06b6d4" : "#44403c";
-
-            if (thermalView) {
-              if (table.warmth_score >= 7.5) {
-                fill = "#78350f";
-                stroke = "#fbbf24";
-              } else if (table.draught_risk >= 0.45) {
-                fill = "#0c4a6e";
-                stroke = "#38bdf8";
-              } else {
-                fill = "#161d2f";
-                stroke = "#57534e";
-              }
-            }
-
-            return (
-              <g
-                key={table.table_id}
-                onClick={() =>
-                  setSelectedTableId((prev) =>
-                    prev === table.table_id ? null : table.table_id
-                  )
-                }
-                className="cursor-pointer group"
-              >
-                {table.wheelchair_accessible && !thermalView && (
-                  <circle
-                    cx={table.x}
-                    cy={table.y}
-                    r={TABLE_RADIUS + 3.5}
-                    fill="none"
-                    stroke="#22d3ee"
-                    strokeOpacity={0.35}
-                    strokeWidth={1.2}
-                    strokeDasharray="3 3"
-                  />
-                )}
-
-                <circle
-                  cx={table.x}
-                  cy={table.y}
-                  r={TABLE_RADIUS}
-                  fill={fill}
-                  stroke={isSelected ? "#fbbf24" : stroke}
-                  strokeWidth={isSelected ? 2.8 : 1.5}
-                />
-
-                {/* Subtle inner linen ring */}
-                <circle
-                  cx={table.x}
-                  cy={table.y}
-                  r={TABLE_RADIUS - 4}
-                  fill="none"
-                  stroke="#ffffff"
-                  strokeOpacity={0.07}
-                  strokeWidth={0.8}
-                />
-
-                <text
-                  x={table.x}
-                  y={table.y - 2}
-                  textAnchor="middle"
-                  fill="#fafaf9"
-                  fontSize={9.5}
-                  fontWeight={700}
-                >
-                  {table.table_id}
-                </text>
-                <text
-                  x={table.x}
-                  y={table.y + 10}
-                  textAnchor="middle"
-                  fill="#a8a29e"
-                  fontSize={7.8}
-                  fontWeight={500}
-                >
-                  {usedUnits}/{table.max_slot_units}u
-                </text>
-              </g>
-            );
+          {overhead.settings.map(({table,guests:seated,places,seatScale})=>{
+            const selected=selectedTableId===table.table_id;
+            const tint=thermalView?(table.draught_risk>=.45?C.thermalCool:table.warmth_score>=7.5?C.thermalWarm:null):null;
+            const used=seated.reduce((sum,g)=>sum+g.seat_units,0);
+            const toggle=()=>setSelectedTableId(selected?null:table.table_id);
+            return <g key={table.table_id} transform={`translate(${table.x} ${table.y}) scale(${overhead.scale})`}
+              className="cursor-pointer group" role="button" tabIndex={0} aria-pressed={selected}
+              aria-label={`${table.table_id}, ${used} of ${table.max_slot_units} units used`}
+              onClick={toggle} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}}>
+              <circle r="40" fill="transparent"/>
+              <circle cx="5" cy="6" r="33" fill="url(#shade)" pointerEvents="none"/>
+              <circle cy="2" r={TABLE_RADIUS} fill={C.woodSeam}/>
+              <circle r={TABLE_RADIUS} fill="url(#linen)" stroke={table.wheelchair_accessible?C.teal:C.gold} strokeWidth={table.wheelchair_accessible?1.8:.8}/>
+              {tint&&<circle r="22" fill={tint} opacity=".9"/>}
+              {places.map(({angle,guest},i)=><use key={guest?.guest_id??i} href="#setting" transform={`rotate(${angle*180/Math.PI}) translate(19 0) scale(${seatScale}) translate(-19 0)`}/>)}
+              <use href="#flowers"/>
+              <text y="-6.5" textAnchor="middle" fontWeight="700" fontSize="10" fill={C.wall}>{table.table_id}</text>
+              <text y="13.3" textAnchor="middle" fontWeight="700" fontSize="8" fill={C.leafDark}>{used}/{table.max_slot_units}u</text>
+              <circle r="25" fill="none" className="group-hover:opacity-100 group-focus:opacity-100" opacity={selected?1:0} stroke="#ac3900" strokeWidth="2"/>
+            </g>
           })}
 
           {/* Uncle Conflict Radar Lines */}
@@ -698,7 +660,7 @@ export function FloorMap({
                     width={88}
                     height={20}
                     rx={10}
-                    fill="#070a12"
+                    fill={C.linenHighlight}
                     stroke={line.safe ? "#10b981" : "#ef4444"}
                     strokeWidth={1.2}
                   />
@@ -706,7 +668,7 @@ export function FloorMap({
                     x={midX}
                     y={midY + 3.5}
                     textAnchor="middle"
-                    fill={line.safe ? "#6ee7b7" : "#fca5a5"}
+                    fill={line.safe ? C.leafDark : C.conflict}
                     fontSize={9}
                     fontWeight={700}
                   >
@@ -716,45 +678,25 @@ export function FloorMap({
               );
             })}
 
-          {/* Absolute-Positioned Guest Dots (<motion.circle> glides smoothly!) */}
-          {guestPositions.map(({ guest, gx, gy }) => {
-            const isMoved = isPreviewMode && movedIdSet.has(guest.guest_id);
-            const hasConflict = guest.avoid_guest_ids.length > 0;
-            const dotColor = getGuestDotColor(guest);
-
-            return (
-              <motion.circle
-                key={guest.guest_id}
-                initial={false}
-                animate={{
-                  cx: gx,
-                  cy: gy,
-                  r: guest.needs_wheelchair ? 5.2 : isMoved ? 5 : 4,
-                }}
-                transition={{ type: "spring", stiffness: 120, damping: 18 }}
-                fill={dotColor}
-                stroke={
-                  isMoved
-                    ? "#ffffff"
-                    : hasConflict
-                    ? "#ef4444"
-                    : "#070a12"
-                }
-                strokeWidth={isMoved ? 2 : hasConflict ? 1.8 : 0.9}
-                className="pointer-events-none"
-              >
-                <title>
-                  {guest.name} ({guest.current_table_id})
-                </title>
-              </motion.circle>
-            );
-          })}
+          {overhead.settings.flatMap(({table,places,seatScale})=>places.map(({guest,angle},index)=>{
+            const radius=SEAT_RING_RADIUS*overhead.scale;
+            const x=table.x+radius*Math.cos(angle);
+            const y=table.y+radius*Math.sin(angle);
+            return <motion.g key={guest?"guest-"+guest.guest_id:"empty-"+table.table_id+"-"+index}
+              initial={false} animate={{x,y}} transition={{type:"spring",stiffness:120,damping:18}}
+              pointerEvents="none">
+              <OverheadSeat guest={guest} angle={angle} scale={seatScale*overhead.scale}
+                moved={!!guest&&isPreviewMode&&movedIdSet.has(guest.guest_id)} />
+            </motion.g>
+          }))}
           </svg>
+          </div>
+          </>
         )}
 
         {/* Bottom hint */}
         {!selectedTable && (
-          <div className="pointer-events-none absolute bottom-5 left-6 rounded-full bg-stone-950/80 border border-stone-800/80 px-3 py-1 text-[10px] text-stone-400 backdrop-blur">
+          <div className="pointer-events-none absolute bottom-5 left-6 max-sm:hidden rounded-full bg-stone-950/80 border border-stone-800/80 px-3 py-1 text-[10px] text-stone-400 backdrop-blur">
             Click any table to inspect seated guests, warmth &amp; draught score
           </div>
         )}
@@ -785,6 +727,12 @@ export function FloorMap({
                   </span>{" "}
                   slot-units
                 </p>
+                <p className="mt-1 text-xs text-stone-200">
+                  {setup.wheelchairs} wheelchair spaces used · {setup.standard} regular chairs ({setup.vacant} vacant)
+                </p>
+                {setup.returned > 0 && <p className="mt-1 text-xs text-sky-200">
+                  Includes {setup.returned} chairs in unused wheelchair space.
+                </p>}
               </div>
               <button
                 type="button"

@@ -32,7 +32,7 @@ button { min-height: 36px; }
 .app-shell [class*="shadow-[0_"] { box-shadow: 0 12px 34px rgb(75 54 28 / .10) !important; }
 .app-shell [class*="border-amber"], .app-shell [class*="border-stone"] { border-color: var(--line); }
 .app-shell input, .app-shell select, .app-shell textarea { color: var(--ink); }
-.app-shell .venue-canvas { background-color: #e8f1f4 !important; }
+
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: #f5eddc; }
 ::-webkit-scrollbar-thumb { background: #cbb99e; border-radius: 999px; }

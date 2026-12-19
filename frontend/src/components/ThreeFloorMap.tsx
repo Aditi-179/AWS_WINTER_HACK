@@ -8,12 +8,13 @@ import React, {
   useState,
 } from "react";
 import * as THREE from "three";
+import { tablePlaces } from "@/lib/roster";
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls, PointerLockControls, Text } from "@react-three/drei";
 import type { OrbitControls as OrbitControlsImpl } from "three-stdlib";
 import type { PointerLockControls as PointerLockControlsImpl } from "three-stdlib";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
-import { venueTheme as C } from "./venueTheme";
+import { guestColor, venueTheme as C } from "./venueTheme";
 
 const W = 40,
   D = 28,
@@ -280,6 +281,43 @@ function wallSpans(
   if (cursor < half) spans.push([(cursor + half) / 2, half - cursor]);
   return spans;
 }
+// Leave the roof out of the overhead cutaway. Interior finishes don't cast
+// shadows, so the existing daylight rig can still reach the tables.
+function Canopy() {
+  return (
+    <group>
+      <mesh position={[0, 6.6, 0]} rotation={[Math.PI / 2, 0, 0]}>
+        <planeGeometry args={[W, D]} />
+        <meshStandardMaterial color={C.linen} emissive={C.trim} emissiveIntensity={0.46} />
+      </mesh>
+      {[0,1,2,3].map(i => {
+        const width = i % 2 ? D : W;
+        const depth = i % 2 ? W : D;
+        return <group key={i} rotation={[0,i*Math.PI/2,0]}>
+          <mesh position={[0,4.6,-depth/2]}>
+            <planeGeometry args={[width,4]} />
+            <meshStandardMaterial color={C.linenFold} emissive={C.woodSeam} emissiveIntensity={0.28}/>
+          </mesh>
+          {[2.8,5.95,6.45].map(y=>
+            <mesh key={y} position={[0,y,-depth/2+0.07]}>
+              <boxGeometry args={[width,0.1,0.16]}/>
+              <meshStandardMaterial color={C.gold}/>
+            </mesh>)}
+          {Array.from({length:width/4},(_,j)=>
+            <mesh key={j} position={[j*4-width/2+2,4.35,-depth/2+0.04]}>
+              <boxGeometry args={[0.12,3.1,0.12]}/>
+              <meshStandardMaterial color={C.trim}/>
+            </mesh>)}
+        </group>
+      })}
+      {[-12,-8,-4,0,4,8,12].map(z=>
+        <group key={z} position={[0,6.43,z]}>
+          <mesh><boxGeometry args={[W,0.28,0.22]}/><meshStandardMaterial color={C.darkWood}/></mesh>
+          <mesh position={[0,-0.15,0]}><boxGeometry args={[W,0.035,0.09]}/><meshBasicMaterial color={C.candle}/></mesh>
+        </group>)}
+    </group>
+  )
+}
 function Hall() {
   const backSpans = wallSpans(W, [
     [-16.4, -13.6],
@@ -293,6 +331,11 @@ function Hall() {
   const rightSpans = wallSpans(D, [[-6.4, -3.6]]);
   return (
     <group>
+      <mesh position={[0,-0.28,0]} rotation={[-Math.PI/2,0,0]} receiveShadow>
+        <planeGeometry args={[320,320]}/>
+        <meshStandardMaterial color={C.sage}/>
+      </mesh>
+      <Box p={[0,-0.21,0]} s={[W+5,0.32,D+5]} color={C.marbleVein}/>
       <Floor />
       <Box p={[0, 1.3, D / 2]} s={[W, 2.6, 0.3]} color={C.wall} />
       {leftSpans.map(([z, length], i) => (
@@ -851,6 +894,27 @@ type Seat = {
   guest?: Guest;
   moved: boolean;
 };
+function Wheelchair({seat}: {seat: Seat}) {
+  return (
+    <group position={[seat.x, 0, seat.z]} rotation={[0, -seat.a, 0]} scale={seat.scale}>
+      <Box p={[0, 0.4, 0]} s={[0.54, 0.1, 0.55]} color={C.guestWheelchair} />
+      <Box p={[0.25, 0.7, 0]} s={[0.08, 0.6, 0.55]} color={C.teal} />
+      {[-1, 1].map(side => (
+        <group key={side} position={[0, 0, side * 0.32]}>
+          <mesh position={[0.09, 0.34, 0]}>
+            <torusGeometry args={[0.31, 0.035, 6, 24]} />
+            <meshStandardMaterial color={C.wall} />
+          </mesh>
+          <mesh position={[-0.29, 0.1, 0]}>
+            <torusGeometry args={[0.08, 0.024, 6, 12]} />
+            <meshStandardMaterial color={C.wall} />
+          </mesh>
+          <Box p={[-0.29, 0.25, 0]} s={[0.04, 0.32, 0.04]} color={C.trim} />
+        </group>
+      ))}
+    </group>
+  );
+}
 function Chair({ seats }: { seats: Seat[] }) {
   const base = useRef<THREE.InstancedMesh>(null),
     back = useRef<THREE.InstancedMesh>(null),
@@ -989,32 +1053,14 @@ function GuestTokens({ seats }: { seats: Seat[] }) {
     seats.forEach((s, i) => {
       const guest = s.guest;
       const hasConflict = !!guest && conflictGuests.has(guest.guest_id);
-      const headColor = hasConflict
-        ? "#fb7185"
-        : guest?.needs_wheelchair
-          ? "#22d3ee"
-          : guest?.is_elderly
-            ? "#fbbf24"
-            : guest?.is_flexible
-              ? "#34d399"
-              : "#e7e5e4";
+      const category = guestColor(guest);
+      const headColor = hasConflict ? C.conflict : category;
       d.rotation.set(-Math.PI / 2, 0, 0);
       d.position.set(s.x, 0.46 * s.scale, s.z);
       d.scale.setScalar(s.guest ? s.scale : 0.00001);
       d.updateMatrix();
       tokens.current!.setMatrixAt(i, d.matrix);
-      tokens.current!.setColorAt(
-        i,
-        color.set(
-          guest?.needs_wheelchair
-            ? C.guestWheelchair
-            : guest?.is_elderly
-              ? C.guestElderly
-              : guest?.is_flexible
-                ? C.guestFlexible
-                : C.guestGeneral,
-        ),
-      );
+      tokens.current!.setColorAt(i, color.set(category));
       d.position.set(s.x, 0.47 * s.scale, s.z);
       d.scale.setScalar(s.guest ? s.scale : 0.00001);
       d.updateMatrix();
@@ -1293,40 +1339,56 @@ function CameraRig({
   focus: [number, number] | null;
   controls: React.RefObject<OrbitControlsImpl | null>;
 }) {
-  const { camera } = useThree(),
-    moving = useRef(true);
-  React.useEffect(() => {
-    moving.current = true;
-  }, [view, focus]);
-  useFrame((_, dt) => {
-    if (!moving.current) return;
-    const dest =
-        view === "top"
-          ? new THREE.Vector3(0, 46, 0.01)
-          : view === "focus" && focus
-            ? new THREE.Vector3(focus[0] + 2, 10, focus[1] + 8)
-            : new THREE.Vector3(0, 36, 25),
-      target = new THREE.Vector3(
-        view === "focus" && focus ? focus[0] : 0,
-        0,
-        view === "focus" && focus ? focus[1] : 0,
-      );
-    camera.position.lerp(dest, Math.min(1, dt * 2.5));
-    if (controls.current) {
-      controls.current.target.lerp(target, Math.min(1, dt * 2.5));
-      controls.current.update();
+  const { camera, size } = useThree();
+  const top = view === "top";
+  const aspect = size.width / Math.max(1,size.height);
+  const fit = Math.max(D+10,(W+5)/aspect)/(2*Math.tan(THREE.MathUtils.degToRad(29)));
+  const selected = view === "focus" ? focus : null;
+  useLayoutEffect(() => {
+    const orbit = controls.current;
+    if (!orbit) return;
+    if (top) {
+      orbit.target.set(0,0,0);
+      camera.position.set(0,fit,0.01);
+    } else if (selected) {
+      const [x,z] = selected;
+      orbit.target.set(x,0.8,z);
+      camera.position.set(x+(x>0?-1.6:1.6),3.45,z+(z>0?-3.5:3.5));
+    } else {
+      orbit.target.set(0,0.85,-1);
+      camera.position.set(0,4.3,12.8);
     }
-    if (camera.position.distanceTo(dest) < 0.03) moving.current = false;
+    orbit.update();
+  },[camera,controls,fit,selected,top]);
+  // Apply bounds after OrbitControls updates, including inertial pan and zoom.
+  useFrame(()=>{
+    const orbit=controls.current;
+    if (!orbit) return;
+    const target=orbit.target;
+    target.set(
+      THREE.MathUtils.clamp(target.x,-W/2+1,W/2-1),
+      top ? 0 : THREE.MathUtils.clamp(target.y,0,1.5),
+      THREE.MathUtils.clamp(target.z,-D/2+1,D/2-1)
+    );
+    if (!top) {
+      const p = camera.position;
+      p.set(
+        THREE.MathUtils.clamp(p.x,-W/2+0.6,W/2-0.6),
+        THREE.MathUtils.clamp(p.y,1.65,5.7),
+        THREE.MathUtils.clamp(p.z,-D/2+0.6,D/2-0.6)
+      );
+    }
+    camera.lookAt(target);
   });
   return (
     <OrbitControls
       ref={controls}
       enableDamping
       dampingFactor={0.08}
-      minPolarAngle={0.01}
-      maxPolarAngle={1.34}
-      minDistance={5}
-      maxDistance={60}
+      minPolarAngle={0.001}
+      maxPolarAngle={top?0.65:1.54}
+      minDistance={top?6:1.5}
+      maxDistance={top?Math.max(60,fit*1.2):32}
     />
   );
 }
@@ -1714,11 +1776,8 @@ function Scene({
     () =>
       tables.flatMap((t) => {
         const gs = grouped.get(t.table_id) || [],
-          n = Math.max(1, Math.floor(t.max_slot_units)),
           [x, z] = tableWorld(t.x, t.y);
-        return Array.from({ length: n }, (_, i) => {
-          const a = (i / n) * Math.PI * 2,
-            g = gs[i];
+        return tablePlaces(t, gs).map(({angle: a, guest: g}) => {
           return {
             x: x + Math.cos(a) * 1.38 * tableScale,
             z: z + Math.sin(a) * 1.38 * tableScale,
@@ -1732,6 +1791,7 @@ function Scene({
       }),
     [tables, grouped, tableWorld, moved, tableScale],
   );
+  const standardSeats = useMemo(() => seats.filter(s => !s.guest?.needs_wheelchair), [seats]);
   const focus = useMemo(() => {
     const t = tables.find((t) => t.table_id === selectedTableId);
     return t ? tableWorld(t.x, t.y) : null;
@@ -1749,6 +1809,7 @@ function Scene({
       <Lighting low={low} />
       <SpatialHallAudio enabled={audioEnabled} />
       <Hall />
+      {view !== "top" && <Canopy />}
       <WallSconces low={low} />
       <Stage venue={venue} world={world} />
       <DanceFloor initials={initials} />
@@ -1756,7 +1817,9 @@ function Scene({
       <Plants />
       <LoungeCorner />
       <Bar />
-      <Chair seats={seats} />
+      <Chair seats={standardSeats} />
+      {seats.map(s => s.guest?.needs_wheelchair &&
+        <Wheelchair key={s.guest.guest_id} seat={s} />)}
       <PlaceSetting seats={seats} />
       <GuestTokens seats={seats} />
       {selectedTableId &&
@@ -1818,7 +1881,7 @@ function Scene({
       ) : view === "autowalk" ? (
         <AutoWalkRig venue={venue} tables={tables} tableWorld={tableWorld} onComplete={onAutoWalkComplete} />
       ) : (
-        <CameraRig view={view} focus={focus} controls={controls} />
+        <CameraRig key={view} view={view} focus={focus} controls={controls} />
       )}
     </>
   );
@@ -1870,7 +1933,7 @@ export function ThreeFloorMap(props: Props) {
       <Canvas
         shadows={low ? false : "percentage"}
         dpr={[1, 2]}
-        camera={{ position: [0, 36, 25], fov: 48, near: 0.1, far: 120 }}
+        camera={{ position: [0, 4.3, 12.8], fov: 58, near: 0.05, far: 350 }}
         gl={{
           antialias: true,
           toneMapping: THREE.ACESFilmicToneMapping,
@@ -1907,7 +1970,7 @@ export function ThreeFloorMap(props: Props) {
           />
         </svg>
       )}
-      <div className="absolute left-3 top-20 flex max-w-[calc(100%-1.5rem)] flex-wrap gap-1 rounded-xl border border-[#d9cbb7] bg-[#fffaf1]/95 p-1.5 text-[11px] shadow-md backdrop-blur sm:top-16">
+      <div className="absolute left-3 top-[84px] flex max-w-[calc(100%-1.5rem)] overflow-x-auto whitespace-nowrap [&>*]:shrink-0 gap-1 rounded-xl border border-[#d9cbb7] bg-[#fffaf1]/95 p-1.5 text-[11px] shadow-md backdrop-blur">
         {(["top", "overview"] as const).map((v) => (
           <button
             key={v}

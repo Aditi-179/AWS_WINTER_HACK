@@ -1,5 +1,5 @@
 import type { Plan } from "@/lib/events";
-import { capacity, units, chairs, spaces } from "@/lib/roster";
+import { capacity, units, chairs, spaces, seatingSetup } from "@/lib/roster";
 import { computeEventMetrics } from "@/lib/eventStore";
 export function TopScoreboard({
   plan,
@@ -9,6 +9,7 @@ export function TopScoreboard({
   proposed: boolean;
 }) {
   const { tables, guests, moves, removed } = plan;
+  const setup = seatingSetup(tables, guests);
   const metrics = plan.metrics ?? computeEventMetrics(tables, guests);
   const misses = new Set<string>();
   const byId = new Map(guests.map((g) => [g.guest_id, g]));
@@ -50,6 +51,13 @@ export function TopScoreboard({
             {metrics.uncle_conflicts} conflicts ·{" "}
             {metrics.wheelchair_violations} access violations ·{" "}
             {metrics.elderly_in_draught} elderly in draught
+          </p>
+          <h3>Hall setup</h3>
+          <p>
+            {setup.wheelchairs} wheelchair spaces in use · {setup.standard} regular chairs
+            {" "}({setup.vacant} vacant).
+            {setup.returned > 0 &&
+              ` This includes ${setup.returned} chairs in ${setup.returned / 2} unused wheelchair positions.`}
           </p>
           <p>{plan.summary}</p>
           <details>

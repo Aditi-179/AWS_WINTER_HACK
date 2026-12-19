@@ -6,7 +6,7 @@ import {
   applyOverrideOptionsToTables,
   resolveLocalConflictDelta,
 } from "@/lib/eventStore";
-import { check } from "@/lib/roster";
+import { check, setupChanges, swapCandidate } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
@@ -45,6 +45,10 @@ export function Workspace({
   const [failed, setFailed] = useState<SolveResponse>(),
     [last, setLast] = useState(empty),
     [saveError, setSaveError] = useState("");
+  const [swap, setSwap] = useState<{
+    plan: Plan;
+    changes: ReturnType<typeof setupChanges>;
+  }>();
   const [source, setSource] = useState(event.latest),
     [reset, setReset] = useState(0);
   const confirmation = useRef<HTMLDialogElement>(null),
@@ -74,6 +78,7 @@ export function Workspace({
     revision.current++;
     setDraft(next);
     setSimulation(undefined);
+    setSwap(undefined);
     setView(undefined);
     setCompare(false);
     setFailed(undefined);
@@ -123,10 +128,11 @@ export function Workspace({
     const id = revision.current;
     setLast(change);
     window.scrollTo(0, 0);
-    const tables = applyOverrideOptionsToTables(
+    const configured = applyOverrideOptionsToTables(
       d.tables,
       change.options ?? null,
     );
+    let tables = swapCandidate(d.guests, configured);
     const problems = check(d.guests, tables).errors;
     if (
       problems.length &&
@@ -138,18 +144,42 @@ export function Workspace({
     lock.current = true;
     setBusy("Finding seats and verifying rules…");
     try {
-      const res = await solveSeatingPlan({
+      let res = await solveSeatingPlan({
         event_id: event.id,
-        current_tables: d.tables,
+        current_tables: tables === configured ? d.tables : tables,
         current_guests: d.guests,
         mode: d.guests.some((g) => g.current_table_id) ? "repair" : "initial",
         raw_message: change.raw,
         structured_delta:
           change.delta ??
           (change.raw ? resolveLocalConflictDelta(change.raw, d.guests) : {}),
-        override_options: change.options ?? {},
+        override_options: tables === configured ? (change.options ?? {}) : {},
       });
       if (id !== revision.current) return;
+      // The parser may only reveal wheelchair demand after a live RSVP.
+      // Retry the already-expanded roster once, without applying arrivals twice.
+      if (
+        res.status === "INFEASIBLE" &&
+        res.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
+      ) {
+        const arrivals = res.updated_guests;
+        const candidate = swapCandidate(arrivals, tables);
+        if (candidate !== tables && !check(arrivals, candidate).errors.length) {
+          tables = candidate;
+          res = await solveSeatingPlan({
+            event_id: event.id,
+            current_guests: arrivals,
+            current_tables: tables,
+            mode: arrivals.some((g) => g.current_table_id)
+              ? "repair"
+              : "initial",
+            raw_message: null,
+            structured_delta: {},
+            override_options: {},
+          });
+          if (id !== revision.current) return;
+        }
+      }
       if (res.status === "INFEASIBLE") {
         setFailed(res);
         setError(res.explanation);
@@ -186,7 +216,7 @@ export function Workspace({
         )
         .map((g) => g.name + " · " + g.guest_id);
       verifiedRevision.current = id;
-      setSimulation({
+      const plan: Plan = {
         ...d,
         tables,
         guests: res.updated_guests,
@@ -196,7 +226,14 @@ export function Workspace({
         moves,
         removed,
         summary: res.explanation,
-      });
+      };
+      const changes = setupChanges(
+        configured,
+        plan.guests,
+        d.source === null ? undefined : latest?.guests,
+      );
+      if (changes.length) setSwap({ plan, changes });
+      else setSimulation(plan);
     } catch (e) {
       if (id === revision.current) setError(String(e));
     } finally {
@@ -542,6 +579,22 @@ export function Workspace({
           </div>
         </Overlay>
       )}
+      {swap && (
+        <SwapDialog
+          changes={swap.changes}
+          cancel={() => {
+            setSwap(undefined);
+            setNotice(
+              "Swap cancelled. Your draft and approved seating are unchanged.",
+            );
+          }}
+          allow={() => {
+            if (revision.current !== verifiedRevision.current) return;
+            setSimulation(swap.plan);
+            setSwap(undefined);
+          }}
+        />
+      )}
       <dialog
         ref={confirmation}
         aria-label="Confirm approval"
@@ -596,6 +649,81 @@ export function Workspace({
         </button>
       </dialog>
     </div>
+  );
+}
+
+function SwapDialog({
+  changes,
+  allow,
+  cancel,
+}: {
+  changes: ReturnType<typeof setupChanges>;
+  allow: () => void;
+  cancel: () => void;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    dialog.showModal();
+    return () => dialog.close();
+  }, []);
+  const add = changes.reduce((n, c) => n + Math.max(0, c.after - c.before), 0);
+  const release = changes.reduce(
+    (n, c) => n + Math.max(0, c.before - c.after),
+    0,
+  );
+  return (
+    <dialog ref={ref} aria-labelledby="swap-title" onCancel={cancel}>
+      <h2 id="swap-title">Allow automatic chair swap?</h2>
+      {release > 0 && (
+        <p>
+          Replace {release} unused wheelchair{" "}
+          {release === 1 ? "space" : "spaces"} with{" "}
+          <b>{release * 2} regular chairs</b>.
+        </p>
+      )}
+      {add > 0 && (
+        <p>
+          Remove {add * 2} regular chairs to make room for{" "}
+          <b>
+            {add} wheelchair {add === 1 ? "space" : "spaces"}
+          </b>
+          .
+        </p>
+      )}
+      <div className="max-h-[32vh] overflow-auto text-sm">
+        {changes.map((c) => (
+          <div
+            key={c.id}
+            className="flex justify-between border-b border-stone-800 py-2"
+          >
+            <strong>{c.id}</strong>
+            <span>
+              {c.before} → {c.after} wheelchair spaces
+            </span>
+          </div>
+        ))}
+      </div>
+      {changes.some((c) => c.after > c.limit) && (
+        <p className="rounded-lg bg-[var(--sky-light)] p-3">
+          This exceeds the configured wheelchair limit at{" "}
+          {changes
+            .filter((c) => c.after > c.limit)
+            .map((c) => c.id)
+            .join(", ")}
+          . Allow only if the venue can provide the extra clearance at these
+          tables.
+        </p>
+      )}
+      <p>
+        Allowing opens the simulation. The approved plan stays unchanged until
+        you confirm the save.
+      </p>
+      <button onClick={cancel}>Cancel</button>{" "}
+      <button className="primary" onClick={allow}>
+        Allow swap
+      </button>
+    </dialog>
   );
 }
 

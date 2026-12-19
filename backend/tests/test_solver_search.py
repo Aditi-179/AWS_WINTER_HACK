@@ -25,6 +25,25 @@ def table(i, x, units=3, wheels=0, warmth=0):
                  warmth_score=warmth)
 
 
+def test_unused_wheelchair_positions_can_be_filled_and_restored():
+    tables = [table(i, i * 300, units=10, wheels=1) for i in range(5)]
+    guests = [guest(str(i), needs_wheelchair=i < 2) for i in range(48)]
+    full = solver.solve(SolveRequest(tables=tables, guests=guests))
+    assert full.verified and len(full.updated_guests) == 48
+    # Six standard chairs become three wheelchair spaces again after RSVP changes.
+    repair = solver.solve(SolveRequest(
+        mode="repair", tables=tables, guests=full.updated_guests,
+        structured_delta={"remove_guest_ids": [str(i) for i in range(42, 48)],
+                          "add_families": [{"family_name": "Rao", "num_guests": 3,
+                                            "wheelchair_count": 3}]},
+    ))
+    assert repair.verified and len(repair.updated_guests) == 45
+    assert {g.current_table_id for g in repair.updated_guests if g.needs_wheelchair} == {
+        t.table_id for t in tables
+    }
+    assert verify(tables, repair.updated_guests).ok
+
+
 def test_greedy_trap_requires_global_recovery():
     # The middle table is too close to both ends. Greedy puts A there first.
     tables = [table(0, 150, 30), table(1, 0, 30), table(2, 300, 30)]

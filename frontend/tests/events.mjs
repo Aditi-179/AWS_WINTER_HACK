@@ -57,6 +57,7 @@ import fs from "node:fs";
     await click("Confirm import to draft");
     await click("Check Feasibility");
     await click("Generate Seating");
+    await click("Allow swap");
     await click("2D View");
     await snap("simulation");
     await click("Approve Plan");
@@ -171,6 +172,45 @@ import fs from "node:fs";
       after.filter((x) => x.event_id === plan.event_id).length !== 2
     )
       throw Error("Event isolation");
+    await click("← My Events");
+    await p.getByText("Approved v8").waitFor();
+    await click("Create Event");
+    await p.locator("[name=name]").fill("Chair swaps");
+    await click("Create Event");
+    await p.locator("input[name=count]").fill("22");
+    await click("New custom");
+    const roster = (n) =>
+      "guest_id,name,family_id,needs_wheelchair\n" +
+      Array.from(
+        { length: 20 },
+        (_, i) => `G${i},Guest ${i},F${Math.floor(i / 4)},${i < n}`,
+      ).join("\n");
+    async function generate(n) {
+      await upload(roster(n));
+      await click("Confirm import to draft");
+      await click("Check Feasibility");
+      await click("Generate Seating");
+    }
+    await generate(2);
+    await p.getByText(/Replace 3 unused wheelchair spaces/).waitFor();
+    await p.getByRole("dialog").getByRole("button", { name: "Cancel" }).click();
+    await p.getByText(/Swap cancelled/).waitFor();
+    await generate(7);
+    await p.getByText(/Remove 4 regular chairs/).waitFor();
+    await click("Allow swap");
+    await click("Approve Plan");
+    await click("Confirm & Save");
+    await p.getByText("Version 1 saved in this browser.").waitFor();
+    const expanded = (await stored()).find(
+      (x) => x.event_id !== plan.event_id && x.event_id !== "legacy",
+    );
+    if (expanded.tables.reduce((sum, t) => sum + t.max_wheelchairs, 0) !== 7)
+      throw Error("Missing swaps");
+    await click("Use previous");
+    await generate(2);
+    await p.getByText(/Replace 5 unused wheelchair spaces/).waitFor();
+    await click("Allow swap");
+    await click("Deny / Discard");
     await click("← My Events");
     await p.getByText("Approved v8").waitFor();
     await p.setViewportSize({ width: 390, height: 844 });

@@ -1,8 +1,70 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { parseRoster, check, units } from "../src/lib/roster.ts";
+import {
+  parseRoster,
+  check,
+  units,
+  seatingSetup,
+  tablePlaces,
+  swapCandidate,
+  reviewSetup,
+} from "../src/lib/roster.ts";
 
 const header = "guest_id,name,family_id";
+test("extra wheelchair positions require two units together and an accessible route", () => {
+  const hall = [
+    { ...tables[0], max_slot_units: 4 },
+    {
+      ...tables[0],
+      table_id: "T2",
+      wheelchair_accessible: false,
+      max_wheelchairs: 0,
+    },
+  ];
+  const { guests } = parseRoster(
+    header + ",needs_wheelchair\nA,A,F,true\nB,B,F,true",
+    [],
+    false,
+  );
+  const proposed = swapCandidate(guests, hall);
+  assert.equal(proposed[0].max_wheelchairs, 2);
+  assert.equal(proposed[0].max_slot_units, 4);
+  assert.equal(hall[0].max_wheelchairs, 1);
+  assert.deepEqual(reviewSetup(guests, hall).errors, []);
+  assert.equal(swapCandidate(guests, tables), tables);
+  const pin = {
+    ...guests[0],
+    guest_id: "C",
+    needs_wheelchair: false,
+    is_pinned: true,
+    current_table_id: "T1",
+  };
+  assert.equal(swapCandidate([...guests, pin], hall), hall);
+  assert.ok(reviewSetup([...guests, pin], hall).errors.length);
+});
+test("only occupied wheelchair spaces replace regular chairs", () => {
+  const hall = Array.from({ length: 5 }, (_, i) => ({
+    ...tables[0],
+    table_id: String(i),
+    max_slot_units: 10,
+  }));
+  const guests = Array.from({ length: 48 }, (_, i) => ({
+    needs_wheelchair: i < 2,
+  }));
+  assert.deepEqual(seatingSetup(hall, guests), {
+    standard: 46,
+    wheelchairs: 2,
+    returned: 6,
+    vacant: 0,
+  });
+  assert.equal(tablePlaces(hall[0], []).length, 10);
+  const places = tablePlaces(hall[0], [guests[0], guests[2]]);
+  assert.equal(places.length, 9);
+  assert.equal(places.filter((p) => !p.guest).length, 7);
+  assert.ok(
+    places[1].angle - places[0].angle > places[2].angle - places[1].angle,
+  );
+});
 const tables = [
   {
     table_id: "T1",

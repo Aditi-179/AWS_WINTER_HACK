@@ -1,3 +1,5 @@
+import type { Guest } from "@/types/seating";
+
 export const venueTheme = {
   wall: "#42352f",
   wallEdge: "#b29a7d",
@@ -42,3 +44,10 @@ export const venueTheme = {
   fairy: 1.5,
   candleGlow: 0.45,
 } as const;
+
+export function guestColor(guest?: Guest | null) {
+  if (guest?.needs_wheelchair) return venueTheme.guestWheelchair;
+  if (guest?.is_elderly) return venueTheme.guestElderly;
+  if (guest?.is_flexible) return venueTheme.guestFlexible;
+  return venueTheme.guestGeneral;
+}

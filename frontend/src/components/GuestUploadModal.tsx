@@ -1,5 +1,11 @@
 import { useState, useRef } from "react";
-import { template, parseRoster, chairs, units, check } from "@/lib/roster";
+import {
+  template,
+  parseRoster,
+  chairs,
+  units,
+  reviewSetup,
+} from "@/lib/roster";
 import type { Guest, Table } from "@/types/seating";
 
 export function GuestImport({
@@ -47,7 +53,7 @@ export function GuestImport({
   const ids = new Set(guests.map((g) => g.guest_id));
   const added =
     review?.imported.filter((g) => !ids.has(g.guest_id)).length ?? 0;
-  const problems = review ? check(review.guests, tables).errors : [];
+  const problems = review ? reviewSetup(review.guests, tables).errors : [];
   return (
     <section id="roster">
       <h3>Guest list</h3>

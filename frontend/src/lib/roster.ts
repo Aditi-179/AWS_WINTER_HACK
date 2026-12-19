@@ -161,6 +161,103 @@ export const units = (guests: Guest[]) =>
   guests.reduce((n, g) => n + (g.needs_wheelchair ? 2 : 1), 0);
 export const chairs = (guests: Guest[]) =>
   guests.filter((g) => g.needs_wheelchair).length;
+
+// Candidate layout only. A pair of chairs must fit at the same accessible
+// table. Never increase total units, move a pin or invent an accessible route.
+export function swapCandidate(guests: Guest[], tables: Table[]) {
+  let missing = chairs(guests) - spaces(tables);
+  if (missing <= 0 || units(guests) > capacity(tables)) return tables;
+  const candidates = tables
+    .filter((t) => t.wheelchair_accessible)
+    .map((t) => {
+      const seated = guests.filter((g) => g.current_table_id === t.table_id);
+      const pinned = seated.filter((g) => g.is_pinned);
+      const fixedChairs = pinned.length - chairs(pinned);
+      return {
+        table: t,
+        limit: Math.floor((t.max_slot_units - fixedChairs) / 2),
+        pinned: chairs(pinned),
+        free: t.max_slot_units - units(seated),
+        count: t.max_wheelchairs,
+      };
+    });
+  // Cover pinned arrivals first, then prefer tables with vacant chairs.
+  for (const c of candidates) {
+    const needed = Math.max(0, c.pinned - c.count);
+    if (needed > missing || c.pinned > c.limit) return tables;
+    c.count += needed;
+    missing -= needed;
+  }
+  while (missing > 0) {
+    const next = candidates
+      .filter((c) => c.count < c.limit)
+      .sort((a, b) => b.free - a.free || a.count - b.count)[0];
+    if (!next) return tables;
+    next.count++;
+    next.free -= 2;
+    missing--;
+  }
+  return tables.map((t) => {
+    const c = candidates.find((c) => c.table === t);
+    return c && c.count !== t.max_wheelchairs
+      ? { ...t, max_wheelchairs: c.count }
+      : t;
+  });
+}
+
+export function reviewSetup(guests: Guest[], tables: Table[]) {
+  const candidate = swapCandidate(guests, tables);
+  const result = check(guests, candidate);
+  if (candidate !== tables && !result.errors.length) {
+    const extra = spaces(candidate) - spaces(tables);
+    result.warnings.push(
+      `Swap available. Remove ${extra * 2} regular chairs for ${extra} more wheelchair spaces. You’ll review the tables before accepting.`,
+    );
+  }
+  return result;
+}
+
+export function setupChanges(
+  tables: Table[],
+  guests: Guest[],
+  previous?: Guest[],
+) {
+  const countAt = (list: Guest[], id: string) =>
+    list.filter((g) => g.needs_wheelchair && g.current_table_id === id).length;
+  return tables.flatMap((t) => {
+    const before = previous ? countAt(previous, t.table_id) : spaces([t]);
+    const after = countAt(guests, t.table_id);
+    if (before === after && after <= t.max_wheelchairs) return [];
+    return [{ id: t.table_id, before, after, limit: t.max_wheelchairs }];
+  });
+}
+
+// Wheelchair limits describe possible setups, not permanently reserved seats.
+export function seatingSetup(tables: Table[], guests: Guest[]) {
+  const wheelchairs = chairs(guests);
+  const standard = Math.max(0, capacity(tables) - 2 * wheelchairs);
+  return {
+    wheelchairs,
+    standard,
+    returned: 2 * Math.max(0, spaces(tables) - wheelchairs),
+    vacant: Math.max(0, standard - (guests.length - wheelchairs)),
+  };
+}
+
+// Each wheelchair spans two adjacent units with a single place setting.
+export function tablePlaces(table: Table, guests: Guest[]) {
+  const places: { guest?: Guest; angle: number }[] = [];
+  const step = (2 * Math.PI) / table.max_slot_units;
+  let unit = 0;
+  for (const guest of guests) {
+    const width = guest.needs_wheelchair ? 2 : 1;
+    places.push({ guest, angle: (unit + (width - 1) / 2) * step });
+    unit += width;
+  }
+  for (; unit < table.max_slot_units; unit++)
+    places.push({ angle: unit * step });
+  return places;
+}
 export function check(guests: Guest[], tables: Table[]) {
   const errors: string[] = [],
     warnings: string[] = [];
