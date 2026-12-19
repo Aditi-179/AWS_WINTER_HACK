@@ -28,6 +28,8 @@ from solver_lambda.data_generator import (  # noqa: E402
     HEATERS,
     STAGE,
     WINDOWS,
+    generate_custom_guests,
+    generate_custom_tables,
     generate_guests,
     generate_tables,
 )
@@ -211,9 +213,44 @@ def health() -> dict[str, str]:
 
 
 @app.get("/init")
-def init_event() -> dict[str, Any]:
-    """44 tables + 400 solved guests (SRS EventState + venue landmarks)."""
-    return _initial_state()
+def init_event(num_tables: int = 44, num_guests: int = 400) -> dict[str, Any]:
+    """Solved banquet layout (default 44 tables + 400 guests, or custom counts)."""
+    if num_tables == 44 and num_guests == 400:
+        return _initial_state()
+
+    if not (4 <= num_tables <= 80):
+        raise HTTPException(
+            status_code=422,
+            detail="Number of tables must be between 4 and 80.",
+        )
+    if not (1 <= num_guests <= num_tables * 10):
+        raise HTTPException(
+            status_code=422,
+            detail=f"Number of guests must be between 1 and {num_tables * 10} (10 slot-units per table).",
+        )
+
+    tables = generate_custom_tables(num_tables)
+    guests = generate_custom_guests(num_guests, num_tables)
+    result = solve(
+        SolveRequest(
+            event_id=f"custom-{num_tables}t-{num_guests}g",
+            mode="initial",
+            current_tables=tables,
+            current_guests=guests,
+        )
+    )
+    if result.status != "FEASIBLE":
+        raise HTTPException(
+            status_code=422,
+            detail=f"Could not fit {num_guests} guests into {num_tables} tables: {result.explanation}",
+        )
+    return {
+        "event_id": f"custom-{num_tables}t-{num_guests}g",
+        "version": 1,
+        "tables": [t.model_dump() for t in tables],
+        "guests": [g.model_dump() for g in result.updated_guests],
+        "venue": _venue_metadata(),
+    }
 
 
 @app.post("/seating/solve", response_model=SolveResponse)

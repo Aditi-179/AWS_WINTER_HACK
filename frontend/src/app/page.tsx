@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowRight, CheckCircle2, Loader2, X } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, SlidersHorizontal, X } from "lucide-react";
 import { CopilotSidebar } from "@/components/CopilotSidebar";
 import { FloorMap } from "@/components/FloorMap";
 import { ManualFallbackModal } from "@/components/ManualFallbackModal";
@@ -52,39 +52,55 @@ export default function BaithakDashboardPage() {
   const [isLoading, setIsLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [isCustomizeModalOpen, setIsCustomizeModalOpen] = useState(false);
+  const [customTablesInput, setCustomTablesInput] = useState(44);
+  const [customGuestsInput, setCustomGuestsInput] = useState(400);
   const [appliedSummary, setAppliedSummary] =
     useState<AppliedChangeSummary | null>(null);
 
-  const loadInitial = useCallback(async (forceReset = false) => {
-    setIsLoading(true);
-    setErrorMessage(null);
-    setProposal(null);
-    setPendingOverrides(null);
-    setInfeasible(null);
-    setActivityStage("idle");
-    try {
-      if (forceReset) {
-        clearEventState();
-      } else {
-        const saved = loadSavedEventState();
-        if (saved) {
-          setEventState(saved);
-          setIsLoading(false);
-          return;
+  const loadInitial = useCallback(
+    async (
+      forceReset = false,
+      customCounts?: { numTables: number; numGuests: number }
+    ) => {
+      setIsLoading(true);
+      setErrorMessage(null);
+      setProposal(null);
+      setPendingOverrides(null);
+      setInfeasible(null);
+      setActivityStage("idle");
+      try {
+        if (forceReset || customCounts) {
+          clearEventState();
+        } else {
+          const saved = loadSavedEventState();
+          if (saved) {
+            setEventState(saved);
+            setCustomTablesInput(saved.tables.length);
+            setCustomGuestsInput(saved.guests.length);
+            setIsLoading(false);
+            return;
+          }
         }
+        const fresh = await fetchInitialEventState(
+          customCounts?.numTables,
+          customCounts?.numGuests
+        );
+        setEventState(fresh);
+        setCustomTablesInput(fresh.tables.length);
+        setCustomGuestsInput(fresh.guests.length);
+      } catch (err) {
+        setErrorMessage(
+          err instanceof Error
+            ? err.message
+            : "Could not connect to Baithak backend."
+        );
+      } finally {
+        setIsLoading(false);
       }
-      const fresh = await fetchInitialEventState();
-      setEventState(fresh);
-    } catch (err) {
-      setErrorMessage(
-        err instanceof Error
-          ? err.message
-          : "Could not connect to Baithak backend."
-      );
-    } finally {
-      setIsLoading(false);
-    }
-  }, []);
+    },
+    []
+  );
 
   useEffect(() => {
     void loadInitial(false);
@@ -257,12 +273,18 @@ export default function BaithakDashboardPage() {
     <div className="min-h-screen text-stone-100 flex flex-col">
       <TopScoreboard
         eventId={eventState?.event_id ?? "sharma-winter-2026"}
+        tableCount={displayedTables.length || 44}
         metrics={activeMetrics}
         wheelchairCount={wheelchairCount}
         isPreviewMode={Boolean(proposal && proposal.status === "FEASIBLE")}
         isLoading={isLoading}
         onResetDemo={() => void loadInitial(true)}
         onOpenManualModal={() => setIsManualModalOpen(true)}
+        onOpenCustomizeHall={() => {
+          setCustomTablesInput(displayedTables.length || 44);
+          setCustomGuestsInput(displayedGuests.length || 400);
+          setIsCustomizeModalOpen(true);
+        }}
       />
 
       <main className="mx-auto w-full max-w-[1920px] flex-1 p-3 sm:p-4">
@@ -327,6 +349,130 @@ export default function BaithakDashboardPage() {
         onClose={() => setIsManualModalOpen(false)}
         onSubmitDelta={handleManualDeltaSubmit}
       />
+
+      {/* Customize Hall Modal (Custom Table & Guest Counts) */}
+      {isCustomizeModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-sky-500/35 bg-[#0b111e] p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-stone-800 pb-3">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-4 w-4 text-sky-400" />
+                <h2 className="text-sm font-semibold text-stone-100">
+                  Customize Banquet Hall
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCustomizeModalOpen(false)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 cursor-pointer"
+                aria-label="Close customize hall modal"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                setIsCustomizeModalOpen(false);
+                void loadInitial(true, {
+                  numTables: customTablesInput,
+                  numGuests: customGuestsInput,
+                });
+              }}
+              className="mt-4 space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-medium text-stone-300 mb-1">
+                  Number of Tables (4 – 80)
+                </label>
+                <input
+                  type="number"
+                  min={4}
+                  max={80}
+                  value={customTablesInput}
+                  onChange={(e) => {
+                    const val = Math.max(4, Math.min(80, Number(e.target.value) || 4));
+                    setCustomTablesInput(val);
+                    if (customGuestsInput > val * 10) {
+                      setCustomGuestsInput(val * 9);
+                    }
+                  }}
+                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-sky-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-stone-300 mb-1">
+                  Guests Attending (1 – {customTablesInput * 10})
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  max={customTablesInput * 10}
+                  value={customGuestsInput}
+                  onChange={(e) =>
+                    setCustomGuestsInput(
+                      Math.max(
+                        1,
+                        Math.min(customTablesInput * 10, Number(e.target.value) || 1)
+                      )
+                    )
+                  }
+                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-sky-400 focus:outline-none"
+                />
+                <p className="mt-1 text-[11px] text-stone-400">
+                  Max hall capacity: {customTablesInput * 10} slot-units (10 per
+                  table; wheelchair guests use 2 units).
+                </p>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-stone-400">
+                  Quick Presets
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {[
+                    { label: "Intimate (12T / 90G)", t: 12, g: 90 },
+                    { label: "Medium (24T / 200G)", t: 24, g: 200 },
+                    { label: "Default (44T / 400G)", t: 44, g: 400 },
+                    { label: "Grand (60T / 540G)", t: 60, g: 540 },
+                  ].map((p) => (
+                    <button
+                      key={p.label}
+                      type="button"
+                      onClick={() => {
+                        setCustomTablesInput(p.t);
+                        setCustomGuestsInput(p.g);
+                      }}
+                      className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 hover:border-sky-400/50 hover:text-sky-200 cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCustomizeModalOpen(false)}
+                  className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 text-xs font-medium text-stone-300 hover:bg-stone-800 cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="rounded-xl bg-sky-500 hover:bg-sky-400 px-4 py-2 text-xs font-semibold text-slate-950 transition disabled:opacity-50 cursor-pointer"
+                >
+                  Generate &amp; Optimize Hall
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Solution Applied Pop-up Explaining What Changed */}
       {appliedSummary && (

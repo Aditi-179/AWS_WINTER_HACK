@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   RotateCcw,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   UserPlus,
   Users,
@@ -15,22 +16,26 @@ import type { Metrics } from "@/types/seating";
 
 interface TopScoreboardProps {
   eventId: string;
+  tableCount: number;
   metrics: Metrics;
   wheelchairCount: number;
   isPreviewMode: boolean;
   isLoading: boolean;
   onResetDemo: () => void;
   onOpenManualModal: () => void;
+  onOpenCustomizeHall: () => void;
 }
 
 export function TopScoreboard({
   eventId,
+  tableCount,
   metrics,
   wheelchairCount,
   isPreviewMode,
   isLoading,
   onResetDemo,
   onOpenManualModal,
+  onOpenCustomizeHall,
 }: TopScoreboardProps) {
   const unclesSafe = metrics.uncle_conflicts === 0;
   const wheelchairsCleared = metrics.wheelchair_violations === 0;
@@ -59,7 +64,7 @@ export function TopScoreboard({
               )}
             </div>
             <p className="text-[11px] text-stone-400 mt-0.5 tracking-wide">
-              Winter Shaadi Seating Orchestrator • 44-Table Banquet Hall
+              Winter Shaadi Seating Orchestrator • {tableCount}-Table Banquet Hall
             </p>
           </div>
         </div>
@@ -144,6 +149,15 @@ export function TopScoreboard({
 
         {/* Actions */}
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenCustomizeHall}
+            disabled={isLoading}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/35 px-3.5 py-2 text-xs font-semibold text-sky-200 transition disabled:opacity-50 cursor-pointer"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-sky-300" />
+            Customize Hall
+          </button>
           <button
             type="button"
             onClick={onOpenManualModal}

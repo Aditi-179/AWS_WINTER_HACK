@@ -53,15 +53,30 @@ export function clearEventState(): void {
   }
 }
 
-export async function fetchInitialEventState(): Promise<EventState> {
-  const res = await fetch(`${API_BASE_URL}/init`, {
+export async function fetchInitialEventState(
+  numTables?: number,
+  numGuests?: number
+): Promise<EventState> {
+  const params = new URLSearchParams();
+  if (numTables !== undefined) params.set("num_tables", String(numTables));
+  if (numGuests !== undefined) params.set("num_guests", String(numGuests));
+  const query = params.toString();
+  const url = `${API_BASE_URL}/init${query ? `?${query}` : ""}`;
+
+  const res = await fetch(url, {
     method: "GET",
     headers: { Accept: "application/json" },
     cache: "no-store",
   });
   if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Failed to load /init (${res.status}): ${detail}`);
+    let detail = "";
+    try {
+      const errJson = (await res.json()) as { detail?: string };
+      detail = errJson?.detail || "";
+    } catch {
+      detail = await res.text();
+    }
+    throw new Error(detail || `Failed to load /init (${res.status})`);
   }
   const data = (await res.json()) as EventState;
   saveEventState(data);
