@@ -1,42 +1,43 @@
-# Baithak
+<h1 align="center">Baithak</h1>
 
-Baithak is a winter wedding seating planner. It turns a hall layout and guest roster into a seating plan that respects wheelchair access, required companions, pinned guests, and people who must sit apart. It also considers warmth, draught exposure, family proximity, and keeping existing seats stable after late RSVPs. Every proposal is reviewed before it becomes an approved version.
+<p align="center">
+  Plan seating for an Indian winter wedding, from the first guest list to the last RSVP.
+</p>
 
-The repository contains a Next.js planner, a Python optimization engine, a local FastAPI server, and an AWS serverless deployment definition. Events and approved plans are currently saved in the browser.
+<p align="center">
+  <a href="#run-locally"><strong>Run locally</strong></a> &nbsp;·&nbsp;
+  <a href="#demo-guest-lists">Demo guest lists</a> &nbsp;·&nbsp;
+  <a href="#planner-flow">Planner flow</a> &nbsp;·&nbsp;
+  <a href="#seating-model-and-rules">Seating rules</a> &nbsp;·&nbsp;
+  <a href="#api-and-architecture">API</a> &nbsp;·&nbsp;
+  <a href="#deployment-and-scope">AWS</a>
+</p>
 
-![Seating simulation](docs/screens/simulation.png)
+[![Baithak home page — A seat for every guest, with a flower-lined aisle leading to the mandap](docs/screens/wedding-planner.jpg)](#run-locally)
+
+Baithak turns a hall layout and a guest list into a seating plan. It keeps required companions together, places wheelchair users at accessible tables and leaves pinned guests at their assigned tables. When an RSVP changes, review **who would move** before approving a new version.
+
+**No AWS credentials are needed locally.** The Next.js planner calls a Python solver through FastAPI. The browser stores your events and approved plans.
 
 ## Features
 
-- Create and search multiple wedding events; start a new 4–80 table hall or copy an approved version.
-- Import a UTF-8 CSV roster, preview additions, updates, and removals, then merge or replace it. A template is available in the app.
-- Add families, relationships, preferences, and late RSVP changes through forms or the English/Hinglish planner copilot.
-- Edit seat capacity, wheelchair spaces, individual assignments, and pins.
-- Check draft feasibility, generate a verified proposal, inspect moves and scores, and explicitly approve a version.
-- Explore 2D and 3D hall views, thermal and conflict overlays, table details, and 3D camera modes.
-- See explanations and available wheelchair-capacity trade-offs when a request is infeasible.
+| [Inspect a table in 2D](docs/screens/table-inspector.jpg) | [Walk through the hall in 3D](docs/screens/seating-3d.jpg) |
+| :---: | :---: |
+| [![Overhead plan with Table 1 selected, showing a wheelchair user and her caregiver](docs/screens/table-inspector.jpg)](docs/screens/table-inspector.jpg) | [![The same 44-table hall in perspective, facing the stage across the dance floor](docs/screens/seating-3d.jpg)](docs/screens/seating-3d.jpg) |
 
-The data generator can produce a 44-table, 400-guest demonstration hall. New events in the current UI start empty and let the planner choose a layout and roster.
-
-## Technology
-
-| Area | Implementation |
-| --- | --- |
-| Web planner | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide |
-| Hall views | SVG 2D map; Three.js, React Three Fiber, Drei for 3D |
-| Local persistence | IndexedDB event metadata and immutable approved plan snapshots |
-| API and contracts | Python, FastAPI, Uvicorn, Pydantic |
-| Optimization | Google OR-Tools CP-SAT, construction and repair heuristics, independent verification |
-| AWS path | API Gateway HTTP API, Express Step Functions, Lambda, optional Amazon Bedrock parsing, Amplify frontend build |
-| Checks | Pytest, ESLint, TypeScript/Next.js build, Node tests, optional browser checks |
+- **Manage weddings.** Search by event or couple, start a hall with 4–80 tables, or make a draft from an approved version.
+- **Import guests.** Preview additions, updates and removals before merging or replacing a CSV roster. Reuse a saved list or add a family manually.
+- **Set up the hall.** Adjust capacities, wheelchair spaces and venue limits by table. Assign guests, pin seats and review proposed chair swaps in either direction.
+- **Explore the plan.** Inspect guests, warmth and draught risk at a table. Toggle thermal and conflict layers, zoom the overhead map or take a 3D aisle tour.
+- **Handle late changes.** Use **Families & relationships** or the English/Hinglish **Planner Copilot**. Compare the proposed plan with the latest approval and review moves, unmet preferences and scores.
 
 ## Run locally
 
-Use Python 3.11 or 3.12 and a recent Node.js release. Run the API and planner in separate terminals. The frontend defaults to `http://127.0.0.1:8000` for its API.
+Use **Python 3.11 or 3.12** and **Node.js 22.19+** with npm. Open two terminals at the repository root.
 
-### Start the API
+### 1. Start the API
 
-From the repository root, on Windows PowerShell:
+**Windows PowerShell**
 
 ```powershell
 cd backend
@@ -45,122 +46,227 @@ py -m venv .venv
 .\.venv\Scripts\python.exe -m uvicorn local_dev_server:app --reload --port 8000
 ```
 
-On macOS/Linux, use `python3 -m venv .venv` and `.venv/bin/python` in place of `.\.venv\Scripts\python.exe`. Check `http://127.0.0.1:8000/health`.
+<details>
+<summary><strong>macOS and Linux</strong></summary>
 
-### Start the planner
+```bash
+cd backend
+python3 -m venv .venv
+.venv/bin/python -m pip install -r solver_lambda/requirements.txt -r requirements-dev.txt
+.venv/bin/python -m uvicorn local_dev_server:app --reload --port 8000
+```
 
-In a second terminal:
+</details>
 
-```powershell
+Open the [health check](http://127.0.0.1:8000/health) and look for `"status": "ok"`. FastAPI also serves [interactive API docs](http://127.0.0.1:8000/docs).
+
+### 2. Start the planner
+
+```sh
 cd frontend
-npm install
+npm ci
 npm run dev
 ```
 
-Open `http://localhost:3000`. If PowerShell blocks `npm.ps1`, use `npm.cmd install` and `npm.cmd run dev`.
+Open [Baithak](http://localhost:3000) for the 24-table sample hall, or go straight to [My Events](http://localhost:3000/events). If PowerShell blocks `npm.ps1`, use `npm.cmd` in place of `npm`.
 
-For another API, create `frontend/.env.local` before starting Next.js:
+<details>
+<summary><strong>Connect the planner to another API</strong></summary>
+
+The planner defaults to the local API. To change it, set the base URL in `frontend/.env.local` before starting Next.js or building the frontend.
 
 ```dotenv
 NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
 ```
 
-Use only the base URL, without `/init` or `/seating/solve`. `NEXT_PUBLIC_API_URL` is browser-visible configuration.
+Omit endpoint paths such as `/init` and `/seating/solve`. The browser can read this value, so keep credentials out of it.
+
+</details>
+
+## Demo guest lists
+
+Start with **[Average.csv](Baithak-Demo/Average.csv)**. It includes 80 families, six wheelchair users, six caregiver links and 20 guardian links. A new event starts with an empty roster, even though the home page shows a sample hall.
+
+With **44 tables × 10 units**, the default hall has 440 seat units. Each wheelchair user needs one extra unit. The first three rosters produced verified plans in local testing.
+
+| CSV | Guests | Units | Result |
+| --- | ---: | ---: | --- |
+| [Best.csv](Baithak-Demo/Best.csv) | 80 | 80 | 360 spare |
+| [Average.csv](Baithak-Demo/Average.csv) | 400 | 406 | 34 spare |
+| [Stress.csv](Baithak-Demo/Stress.csv) | 430 | 440 | Full hall |
+| [Worst.csv](Baithak-Demo/Worst.csv) | 440 | 452 | **12 short** |
+
+[Download the demo pack](Baithak-Demo.zip) · [Open the Excel workbook](Baithak-Demo/Baithak.xlsx)
+
+The uploader accepts **UTF-8 CSV**. If you edit the workbook in Excel, export the selected sheet as CSV UTF-8 before uploading.
 
 ## Planner flow
 
 ```mermaid
 flowchart LR
-    A[Create or open event] --> B[New hall or approved version]
-    B --> C[Import or edit roster]
-    C --> D[Check feasibility]
-    D --> E[Generate seating]
-    E --> F{Verified and feasible?}
-    F -->|Yes| G[Review simulation and moves]
-    F -->|No| C
-    G --> H{Approve?}
-    H -->|Confirm and save| I[New approved version]
-    H -->|Edit or discard| C
+    A[Draft] --> B[Check feasibility]
+    B -->|Generate| C[Verified proposal]
+    C -->|Approve and save| D[New version]
+    C -->|Revise| A
+    B -->|Fix inputs| A
+    classDef draft fill:#FAF5DC,stroke:#92662B,color:#34251C
+    classDef review fill:#E3EFF4,stroke:#52798B,color:#243D48
+    classDef approved fill:#67121B,stroke:#B99257,color:#FFF9E8
+    class A,B draft
+    class C review
+    class D approved
 ```
 
-1. **Create an event.** The name is required; couple, date, and venue are optional. Events are listed by recent update.
-2. **Choose a starting hall.** A new hall calls `GET /init?layout_only=true&num_tables=N`. Copying a previous version brings its roster and tables into a draft. In a draft, changing the table count applies when the field loses focus.
-3. **Build a roster.** Upload a CSV of up to 1 MiB and 800 guests, review its proposed changes, and confirm it into the draft. You can also use the family and relationship form or reuse a saved roster. The imported filename stays visible in the draft.
-4. **Check feasibility.** Local checks flag capacity and setup problems. The highlighted **Check Feasibility** action leads to **Generate Seating** when the draft passes.
-5. **Generate and inspect.** The planner sends the draft to `POST /seating/solve`. A proposal is offered only if the result is verified and every guest is assigned. Review the map, scores, changed seats, and any chair-swap review.
-6. **Approve or revise.** A simulation is unsaved. **Approve Plan** opens a confirmation; **Confirm & Save** creates the next approved version. Edit or discard the proposal to return to drafting. Infeasible results explain the bottleneck and may offer wheelchair-table changes.
+1. **Create an event.** Select **Get started → Create Event**. Only the event name is required. Couple, date and venue are optional.
+2. **Choose a hall.** Keep the default 44 tables and select **Create seating draft**, or choose **Use previous** to copy a saved version. In the draft, changing the table count updates capacity when you leave the field.
+3. **Build the roster.** Upload a CSV under **Guest list**, review the proposed changes and select **Confirm import to draft**. The imported filename stays visible as you edit.
+4. **Check feasibility.** Resolve any flagged inputs, then select **Generate Seating**. The API solves the draft and verifies the result. If a chair swap is proposed, review the affected tables before selecting **Allow swap**.
+5. **Inspect the simulation.** Select a table to inspect individual assignments. Open **Plan details & changes** to review satisfaction, stability, family seating, elderly comfort, capacity and moves. **Show approved** and **Show proposed** switch between versions when a prior approval exists.
+6. **Approve or revise.** Choose **Approve Plan → Confirm & Save** to create a version. **Edit Draft** and **Deny / Discard** leave the approved plan unchanged.
 
-See [the event workflow notes](docs/EVENTS.md) for detailed import and browser behavior.
+With **Average.csv**, the default hall has ten wheelchair positions and six are needed. The initial check can show a zero-chair warning. The swap dialog after generation gives the actual change, replacing four unused positions with eight regular chairs.
+
+### Try a late RSVP
+
+After approving the Average roster, open **Planner Copilot** and send the built-in Verma family example.
+
+> Verma family aa rahi hai, 5 log, dadi wheelchair pe hain.
+
+The proposal adds five guests, including one wheelchair user. The headcount rises from **400 to 405** and demand rises from **406 to 412 seat units**. Review the chair swap and open **Plan details & changes** to see which returning guests would move.
+
+<details>
+<summary><strong>See the comparison for this example</strong></summary>
+
+![Proposed version 2 showing 405 guests, five arrivals and two returning guests moved in this run](docs/screens/rsvp-changes.jpg)
+
+In this run, 398 of 400 returning guests kept their table, giving 99.5% stability. Assignments can vary between solves.
+
+</details>
 
 ## Seating model and rules
 
-Tables have coordinates, seat-unit capacity, wheelchair access and limits, warmth score, and draught risk. A regular guest uses one seat unit; a wheelchair guest uses two. The backend derives seat units from `needs_wheelchair`.
+| Mandatory rules | Preferences |
+| --- | --- |
+| Assign each guest to exactly one valid table within its capacity. | Keep families close, including groups too large for one table. |
+| Respect accessible routes, wheelchair limits and pinned assignments. | Favour warmth and reduce draught exposure for guests who need it. |
+| Seat guests with all their required guardians and caregivers. | Prefer shared tables for spouses, parents and children, siblings and cousins. |
+| Seat avoid pairs at different tables at least 250 hall units apart. | Keep returning guests at their previous tables when repairing a plan. |
 
-Hard rules require one valid table per guest, capacity and wheelchair limits, accessible placement for wheelchair guests, fixed seats for pinned guests, and shared tables for designated guardians and caregivers. An avoid pair must use different tables at least 250 hall units apart. The solver then scores feasible arrangements for warmth, lower draught exposure, family and relationship proximity, and stability during repairs. Spouse, parent/child, sibling, and cousin links are preferences; guardian and caregiver links are requirements. A separate verifier checks a proposed arrangement before it is returned as feasible.
+**Seat units measure space.** Baithak counts one unit per regular chair and two per wheelchair space. A wheelchair user can attend independently. Any guest can have a required caregiver, who must appear separately in the roster and counts once toward the headcount.
 
-Large-hall search uses bounded heuristics, so a feasible result is not a claim of global optimality. The backend contracts are in [`backend/solver_lambda/models.py`](backend/solver_lambda/models.py), frontend types in [`frontend/src/types/seating.ts`](frontend/src/types/seating.ts), and the algorithm review in [docs/SOLVER_REVIEW.md](docs/SOLVER_REVIEW.md).
+For example, Table 1 in the [overhead view](docs/screens/table-inspector.jpg) seats **nine people in ten units**. One wheelchair user occupies two units. Eight guests, including the caregiver, use one each.
+
+**Chair swaps preserve total capacity.** If a hall has five wheelchair spaces and only two are needed, the planner can propose six regular chairs in the unused positions. If two more wheelchair spaces are needed, it looks for four regular chairs in pairs at accessible tables, subject to pins and venue limits. Allowing a swap opens the simulation. Saving the plan is a separate decision.
+
+The solver combines OR-Tools CP-SAT with construction and repair heuristics. An [independent verifier](backend/solver_lambda/verifier.py) checks mandatory rules before a plan is returned as `FEASIBLE`. Large-hall search has a time limit, so a verified result carries no claim of global optimality. See the [solver review](docs/SOLVER_REVIEW.md).
 
 ### CSV format
 
-Every row needs `guest_id`, `name`, and `family_id`. Keep IDs stable across imports. Use UTF-8, comma delimiters, double quotes around values containing commas, and semicolons inside linked-ID fields. The downloadable template lists supported columns. **Merge** keeps omitted columns and clears an optional field when its cell is explicitly blank. **Replace** removes guests absent from the new file. The import review shows additions, matching IDs, and removals before confirmation.
+Use **1–800 guests** in a file up to **1 MiB**. Each row requires a stable `guest_id`, `name` and `family_id`. Download the full template from **Guest list** or start with this example.
+
+```csv
+guest_id,name,family_id,needs_wheelchair,caregiver_ids,prefers_warmth
+G001,Preeti Rao,F001,true,G002,true
+G002,Ishaan Rao,F001,false,,false
+```
+
+- Put the caregiver or guardian ID on the row of the person who needs support. Reassign or explicitly unlink a required companion before cancelling their attendance.
+- Use commas between columns, double quotes around values containing commas and semicolons between linked IDs such as `G002;G003`.
+- **Merge** keeps guests missing from the new file and preserves omitted columns. An explicitly blank optional cell clears that value.
+- **Replace** removes guests absent from the file. Review additions, matching IDs and removals before confirming.
+
+See the [CSV parser and validation rules](frontend/src/lib/roster.ts) for all supported columns.
+
+## Persistence and approval
+
+> [!IMPORTANT]
+> Save your plan before leaving the workspace. Drafts and simulations live in memory. Return to the **same browser, site and port** to reopen saved events. Clearing site data removes local history.
+
+- IndexedDB database `baithak-events` stores event metadata and immutable plan snapshots keyed by event ID and version.
+- Approval checks the latest version and writes the new snapshot in one transaction. If another tab saved first, reload the latest plan and review your draft again.
+- On first listing events, the planner can migrate a legacy `baithak_v1_event_state` record from localStorage while preserving the original.
+
+See [event workflow notes](docs/EVENTS.md) and the [event store](frontend/src/lib/events.ts).
+
+## Technology
+
+| Area | Implementation |
+| --- | --- |
+| Web planner | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4, Framer Motion, Lucide |
+| Hall views | SVG overhead map, Three.js, React Three Fiber and Drei |
+| Local API | Python, FastAPI, Uvicorn and Pydantic |
+| Optimization | Google OR-Tools CP-SAT, bounded search and independent verification |
+| AWS configuration | Amplify, API Gateway HTTP API, Lambda, Express Step Functions, S3 and optional Bedrock parsing |
 
 ## API and architecture
 
 | Endpoint | Local behavior | AWS path |
 | --- | --- | --- |
-| `GET /health` | FastAPI health response | Local only |
-| `GET /init` | Default demo or custom initial state; `layout_only=true` returns hall tables and venue | HTTP API route to solver Lambda |
-| `POST /seating/solve` | Optional local phrase parsing, then solver | HTTP API starts a synchronous Express Step Functions execution |
+| [`GET /health`](http://127.0.0.1:8000/health) | API health and event ID | Local only |
+| [`GET /init`](http://127.0.0.1:8000/init) | Solved demo or empty hall | Solver Lambda |
+| `POST /seating/solve` | Parse, solve and verify | Gateway Lambda → Express workflow |
 
-The solve request includes `event_id`, `mode` (`initial` or `repair`), current tables and guests, optional `raw_message` or `structured_delta`, and optional overrides. A response includes `FEASIBLE` or `INFEASIBLE`, verification status, guests, moves, metrics, and an explanation. The frontend handles direct local JSON and the API Gateway/Step Functions execution envelope.
+By default, `GET /init` generates a solved demo with 44 tables and 400 guests. Pass `num_tables` and `num_guests` for custom counts. A fresh draft requests [an empty layout](http://127.0.0.1:8000/init?layout_only=true&num_tables=44) with `layout_only=true` and the selected table count.
 
-[`backend/local_dev_server.py`](backend/local_dev_server.py) serves the local API and uses a deterministic English/Hinglish parser when raw text arrives without a structured delta. In the AWS workflow, a parser Lambda can use Amazon Bedrock (`BEDROCK_MODEL_ID`) with a regex fallback; a structured delta bypasses it. The solver Lambda runs OR-Tools. Feasible output goes through an explainer/verifier Lambda; infeasible output returns its bottleneck. The infrastructure is defined in [`backend/template.yaml`](backend/template.yaml) and [`backend/infra/step_functions.asl.json`](backend/infra/step_functions.asl.json).
+A solve request includes `event_id`, `mode` (`initial` or `repair`), current tables and guests. Optional fields include `raw_message`, `structured_delta`, prior assignments, permission to propose chair swaps and table overrides. See the [Python models](backend/solver_lambda/models.py) and [TypeScript contracts](frontend/src/types/seating.ts).
 
-The AWS definition covers solving and hosting. Current event history remains in each browser's IndexedDB; shared event storage and cross-device sync are roadmap ideas.
-
-## Persistence and approval
-
-- IndexedDB database `baithak-events` stores event metadata and approved snapshots keyed by event ID and version.
-- Drafts and simulations live in React state. Reloading or leaving a workspace discards unsaved work.
-- Approval checks the expected latest version in a transaction before adding a new snapshot.
-- The first event listing can migrate one legacy `baithak_v1_event_state` localStorage record. It keeps the original record.
-- Data belongs to the browser origin. Clearing site data or changing browser/origin loses access to locally stored events.
+- **Parsing.** Structured changes bypass text parsing. The [local API](backend/local_dev_server.py) recognizes supported English and Hinglish phrases. On AWS, the [parser Lambda](backend/parser_lambda/handler.py) can use Amazon Bedrock to refine certain family arrivals, with a deterministic fallback. The default model is `amazon.nova-lite-v1:0`.
+- **Solving.** A `FEASIBLE` result includes verified assignments, metrics and moves. An `INFEASIBLE` result explains the bottleneck and may offer wheelchair-access changes. Invalid input and search timeouts have separate error paths.
+- **Delivery.** The [AWS workflow](backend/infra/step_functions.asl.json) sends feasible results through the explainer/verifier Lambda. The [gateway](backend/workflow/python/gateway.py) returns JSON. The frontend also accepts a Step Functions execution envelope.
 
 ## Repository map
 
 | Path | Purpose |
 | --- | --- |
-| [`frontend/src/app/`](frontend/src/app/) | Next.js page, layout, and styles |
-| [`frontend/src/components/`](frontend/src/components/) | Workspace, draft, import, maps, dialogs, scoreboard, copilot |
-| [`frontend/src/lib/`](frontend/src/lib/) | IndexedDB store, API client, CSV parser, local validation |
-| [`backend/local_dev_server.py`](backend/local_dev_server.py) | Local FastAPI server |
-| [`backend/solver_lambda/`](backend/solver_lambda/) | Generator, models, solver, verifier, Lambda image and handler |
-| [`backend/parser_lambda/`](backend/parser_lambda/) | AWS RSVP parser |
-| [`backend/explainer_lambda/`](backend/explainer_lambda/) | AWS explanation and verification |
-| [`backend/infra/`](backend/infra/) | Step Functions definition |
-| [`docs/`](docs/) | Requirements, roadmap, design notes, review, screenshots |
-| [`amplify.yml`](amplify.yml) | Amplify frontend build configuration |
+| [`frontend/src/app/`](frontend/src/app/) | Landing page at `/`, event manager at `/events`, layouts and styles |
+| [`frontend/src/components/`](frontend/src/components/) | Workspace, draft editor, imports, hall views, plan details and copilot |
+| [`frontend/src/lib/`](frontend/src/lib/) | IndexedDB, API client, CSV parser and local validation |
+| [`local_dev_server.py`](backend/local_dev_server.py) | Local FastAPI server in `backend/` |
+| [`backend/solver_lambda/`](backend/solver_lambda/) | Generator, models, roster changes, solver, verifier and Lambda image |
+| [Parser](backend/parser_lambda/) · [Explainer](backend/explainer_lambda/) | RSVP parsing and verified result explanations |
+| [Gateway](backend/workflow/python/) · [Infrastructure](backend/infra/) | Gateway, temporary snapshots and Step Functions definition |
+| [`Baithak-Demo/`](Baithak-Demo/) · [`docs/`](docs/) | Sample rosters, requirements, design notes and screenshots |
 
 ## Checks
 
-From `backend/`, after installing dependencies:
+From `backend/` in PowerShell, run the tests with the environment created above. The smoke test needs a running API and defaults to localhost. Set `BAITHAK_API_URL` to target a deployed API.
 
 ```powershell
 .\.venv\Scripts\python.exe -m pytest tests -q
+.\.venv\Scripts\python.exe tests/smoke_test.py
 ```
 
-From `frontend/`:
+From `frontend/`, run the code and roster checks.
 
-```powershell
+```sh
 npm run lint
-npm run build
+npx tsc --noEmit
 node --experimental-strip-types --test tests/roster.test.mjs
+npm run build
 ```
 
-`backend/tests/smoke_test.py` exercises a running local API or a deployed API selected with `BAITHAK_API_URL`. Browser scripts `frontend/tests/events.mjs` and `frontend/tests/hall.mjs` need both servers, Chrome, and `playwright-core` installed under `frontend/.checks`; [docs/EVENTS.md](docs/EVENTS.md) has their setup. The scripts can write screenshots to `docs/screens/`.
+<details>
+<summary><strong>Optional browser checks</strong></summary>
+
+Start both servers and install Chrome. From `frontend/`, install Playwright locally under `.checks` and run the two scenarios. The event script writes screenshots to `docs/screens/`.
+
+```sh
+npm install --prefix .checks --no-save --ignore-scripts playwright-core
+node tests/events.mjs
+node tests/hall.mjs
+```
+
+</details>
 
 ## Deployment and scope
 
-The intended AWS route is Amplify-hosted Next.js → API Gateway → Express Step Functions → optional Bedrock parser → solver Lambda → explainer/verifier Lambda. `GET /init` routes directly to the solver Lambda. Set `NEXT_PUBLIC_API_URL` to the API URL output by the SAM stack when building the hosted frontend. [`amplify.yml`](amplify.yml) contains the frontend build steps.
+> [!WARNING]
+> The [SAM template](backend/template.yaml) currently references `BaithakDataTable` and `BaithakStorageBucket` in its outputs without declaring either resource. Resolve those references before deploying the stack. Local development is unaffected.
 
-Baithak is a hackathon prototype focused on the winter wedding seating problem. The [product requirements](docs/PRD.md), [system requirements](docs/SRS.md), and [V2 roadmap](docs/V2_BAITHAK_ROADMAP.md) discuss both implemented work and future concepts such as shared cloud event storage and mobile usher flows. The [venue scene notes](docs/VENUE_SCENE_DESIGN.md) cover the visual design.
+The [Amplify build](amplify.yml) runs from `frontend/`. The [Amplify CLI configuration](frontend/amplify.jsonc) uses the Next.js adapter. After deploying the backend, supply the stack's `ApiUrl` output as `NEXT_PUBLIC_API_URL` when building the frontend.
+
+The AWS path uses a private S3 bucket, `SeatingSnapshots`, for [workflow payloads larger than 192 KiB](backend/workflow/python/snapshots.py). A one-day lifecycle rule expires those objects. Approved wedding plans remain in the browser. Shared cloud history, cross-device sync and mobile usher workflows are future work.
+
+Baithak is a hackathon prototype. The [product requirements](docs/PRD.md), [system requirements](docs/SRS.md), [V2 roadmap](docs/V2_BAITHAK_ROADMAP.md) and [venue scene notes](docs/VENUE_SCENE_DESIGN.md) cover the project goals and design.
+
+<p align="center"><a href="#baithak">Back to top ↑</a></p>
