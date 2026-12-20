@@ -1,11 +1,10 @@
 "use client";
-http://localhost:3000/#hall  pleasee fix the basic ux bugs and make it optimize, make it as simple as possible for user, i don't to press enter to dymically update the count of seats base on nos. o table it should upadte as i leave the text field, then check fesiblity shoulde be orange or something  so usr will know ki i have to click to generate seating, imported file should visible unless user change etc etc,
-find all such small ux fixes and fix the UX
+
 import React, { useMemo, useState } from "react";
-import { motion } from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import {
   Accessibility,
-  Box,
+  Box, ChevronDown,
   Flame,
   Map as MapIcon,
   Maximize2,
@@ -59,22 +58,22 @@ const DEFAULT_VENUE: VenueMetadata = {
 function getPlacementReason(guest: Guest, table: Table): string {
   const reasons: string[] = [];
   if (guest.needs_wheelchair && table.wheelchair_accessible) {
-    reasons.push("Aisle-accessible table (2 slot-units)");
+    reasons.push("Wheelchair access by the aisle · 2 seat units");
   }
   if (guest.is_elderly && table.draught_risk <= 0.35) {
-    reasons.push("Protected from cold entrance draught");
+    reasons.push("Low risk of a cold draught");
   }
   if (guest.prefers_warmth && table.warmth_score >= 7.5) {
-    reasons.push("Near heater warm zone");
+    reasons.push("Near a heater");
   }
   if (guest.avoid_guest_ids.length > 0) {
-    reasons.push("Separated >= 250u from conflict uncle");
+    reasons.push("Requires distance from another guest");
   }
   if (guest.is_pinned) {
-    reasons.push("VIP Pinned");
+    reasons.push("Pinned to this table");
   }
   if (reasons.length === 0) {
-    reasons.push("Family cohesion & hall balance");
+    reasons.push("Standard seating");
   }
   return reasons.join(" • ");
 }
@@ -105,6 +104,7 @@ export function FloorMap({
     el.scrollLeft = center.current.x * el.scrollWidth - el.clientWidth / 2;
     el.scrollTop = center.current.y * el.scrollHeight - el.clientHeight / 2;
   }, [zoom, viewMode]);
+  const reduceMotion = useReducedMotion();
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [thermalView, setThermalView] = useState(false);
   const [uncleRadar, setUncleRadar] = useState(false);
@@ -237,25 +237,26 @@ export function FloorMap({
     <div
       className={
         isFullscreen
-          ? "fixed inset-0 z-50 flex flex-col bg-[#070b14]"
-          : "relative flex flex-col overflow-hidden bg-[#0b0f19]"
+          ? "fixed inset-0 z-50 flex flex-col bg-[var(--surface)]"
+          : "plan-map relative flex flex-col overflow-hidden bg-[var(--surface)]"
       }
     >
       {/* Map Toolbar */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-wrap items-start justify-between gap-2 p-3 sm:p-4">
-        <div className="pointer-events-auto flex items-center gap-1 max-sm:[&_button]:px-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
+      <div className="map-strip relative z-20">
+        <div className="map-tools pointer-events-auto flex items-center gap-1 max-sm:[&_button]:px-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
           {/* Map mode */}
           <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
             <button
               type="button"
               aria-label="2D View"
+              aria-pressed={viewMode === "2d"}
               onClick={() => {
                 setViewMode("2d");
                 setIsFullscreen(false);
               }}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 viewMode === "2d"
-                  ? "bg-amber-500 text-stone-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                  ? "bg-[var(--wine)] text-[var(--surface)]"
                   : "text-stone-300 hover:text-stone-100"
               }`}
             >
@@ -265,15 +266,16 @@ export function FloorMap({
             <button
               type="button"
               aria-label="3D View"
+              aria-pressed={viewMode === "3d"}
               onClick={() => setViewMode("3d")}
               className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-semibold transition cursor-pointer ${
                 viewMode === "3d"
-                  ? "bg-amber-500 text-stone-950 shadow-[0_0_12px_rgba(245,158,11,0.3)]"
+                  ? "bg-[var(--wine)] text-[var(--surface)]"
                   : "text-stone-300 hover:text-stone-100"
               }`}
             >
               <Box className="h-3.5 w-3.5" />
-              3D View
+              3D<span className="max-sm:sr-only"> View</span>
             </button>
           </div>
 
@@ -283,37 +285,37 @@ export function FloorMap({
               onClick={() => setIsFullscreen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 isFullscreen
-                  ? "bg-sky-500/20 border-sky-400/60 text-sky-200 shadow-[0_0_16px_rgba(56,189,248,0.2)]"
+                  ? "bg-[var(--wine)] border-[var(--wine)] text-white"
                   : "bg-stone-900/90 border-stone-700/80 text-stone-200 hover:bg-stone-800"
               }`}
             >
               {isFullscreen ? (
                 <>
                   <Minimize2 className="h-3.5 w-3.5" />
-                  <span className="max-sm:sr-only">Exit Full World</span>
+                  <span className="max-sm:sr-only">Exit full screen</span>
                 </>
               ) : (
                 <>
                   <Maximize2 className="h-3.5 w-3.5" />
-                  <span className="max-sm:sr-only">Full 3D World</span>
+                  <span className="max-sm:sr-only">Full screen</span>
                 </>
               )}
             </button>
           )}
 
-          <details className="relative group"><summary className="cursor-pointer list-none rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold">Layers {thermalView || uncleRadar ? "• active" : "⌄"}</summary><div className="absolute right-0 top-full z-30 mt-2 flex min-w-56 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-xl">
+          <details className="relative group"><summary className="cursor-pointer list-none rounded-xl border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold">Layers {thermalView || uncleRadar ? "on" : ""} <ChevronDown size={15} aria-hidden /></summary><div className="absolute right-0 top-full z-30 mt-2 flex min-w-56 flex-col gap-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-2 shadow-xl">
           <button
             type="button"
             onClick={() => setThermalView((v) => !v)}
             aria-pressed={thermalView}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
               thermalView
-                ? "bg-amber-500/20 border-amber-400/60 text-amber-200 shadow-[0_0_16px_rgba(245,158,11,0.2)]"
+                ? "bg-amber-500/20 border-amber-400/60 text-[var(--wine)] shadow-[0_0_16px_rgba(245,158,11,0.2)]"
                 : "bg-stone-900/90 border-stone-700/80 text-stone-300 hover:bg-stone-800 hover:text-stone-100"
             }`}
           >
             <ThermometerSnowflake className="h-3.5 w-3.5" />
-            Thermal / Draught View
+            Warmth and draughts
           </button>
 
           <button
@@ -327,24 +329,24 @@ export function FloorMap({
             }`}
           >
             <Radar className="h-3.5 w-3.5" />
-            Uncle Conflict Radar
+            Guest conflicts
           </button>
           </div></details>
         </div>
 
         {/* Legend */}
-        <div className="pointer-events-auto hidden flex-wrap items-center gap-3.5 rounded-xl border border-[var(--line)] bg-[var(--surface)]/95 px-3 py-2 text-[11px] text-stone-300 shadow-lg backdrop-blur xl:flex">
+        <div className="map-key" role="group" aria-label="Guest legend">
           <span className="inline-flex items-center gap-1.5">
             <span style={{backgroundColor:C.guestElderly}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             Elderly
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span style={{backgroundColor:C.guestWheelchair}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
-            Wheelchair (2u)
+            Wheelchair (2 units)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-stone-200 ring-2 ring-rose-500" />
-            Conflict Uncle
+            Guest conflict
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span style={{backgroundColor:C.guestFlexible}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
@@ -364,8 +366,8 @@ export function FloorMap({
           viewMode === "3d"
             ? isFullscreen
               ? "flex-1 min-h-0"
-              : "h-[calc(100dvh-130px)] min-h-[520px]"
-            : "p-2 sm:p-3"
+              : "flex-1 min-h-[520px]"
+            : "flex-1 min-h-0 p-2 sm:p-3"
         }`}
       >
         {viewMode === "3d" ? (
@@ -384,12 +386,12 @@ export function FloorMap({
           </div>
         ) : (
           <>
-          <div className="absolute bottom-4 right-4 z-10 flex rounded-xl border border-stone-700 bg-stone-950 p-1 shadow-lg">
+          <div className="zoom-tools absolute bottom-3 right-3 z-10 flex">
             <button aria-label="Zoom out" className="px-3 disabled:opacity-40" disabled={zoom===1} onClick={()=>changeZoom(zoom-.5)}><ZoomOut size={17}/></button>
             <button aria-label="Fit venue" className="px-2 text-xs font-semibold" onClick={()=>changeZoom(1)}>{zoom===1?"Fit":Math.round(zoom*100)+"% · Fit"}</button>
             <button aria-label="Zoom in" className="px-3 disabled:opacity-40" disabled={zoom===4} onClick={()=>changeZoom(zoom+.5)}><ZoomIn size={17}/></button>
           </div>
-          <div ref={viewport} className="h-[max(440px,calc(100dvh-164px))] overflow-auto">
+          <div ref={viewport} className="h-full overflow-auto">
           <svg style={{width:zoom*100+"%",height:zoom*100+"%"}}
             viewBox="0 0 1000 700"
             className="block select-none"
@@ -574,9 +576,9 @@ export function FloorMap({
                   strokeWidth={2}
                   fill="none"
                   strokeLinecap="round"
-                  initial={{ opacity: 0.3, y: 8 }}
-                  animate={{ opacity: [0.3, 1, 0.3], y: [8, -6, 8] }}
-                  transition={{ repeat: Infinity, duration: 2.2 }}
+                  initial={reduceMotion ? false : { opacity: 0.3, y: 8 }}
+                  animate={reduceMotion ? { opacity: 1, y: 0 } : { opacity: [0.3, 1, 0.3], y: [8, -6, 8] }}
+                  transition={reduceMotion ? { duration: 0 } : { repeat: Infinity, duration: 2.2 }}
                 />
               )}
             </g>
@@ -634,7 +636,7 @@ export function FloorMap({
               <use href="#flowers"/>
               <text y="-6.5" textAnchor="middle" fontWeight="700" fontSize="10" fill={C.wall}>{table.table_id}</text>
               <text y="13.3" textAnchor="middle" fontWeight="700" fontSize="8" fill={C.leafDark}>{used}/{table.max_slot_units}u</text>
-              <circle r="25" fill="none" className="group-hover:opacity-100 group-focus:opacity-100" opacity={selected?1:0} stroke="#ac3900" strokeWidth="2"/>
+              <circle r="25" fill="none" className="group-hover:opacity-100 group-focus:opacity-100" opacity={selected?1:0} stroke="var(--wine)" strokeWidth="2"/>
             </g>
           })}
 
@@ -684,7 +686,7 @@ export function FloorMap({
             const x=table.x+radius*Math.cos(angle);
             const y=table.y+radius*Math.sin(angle);
             return <motion.g key={guest?"guest-"+guest.guest_id:"empty-"+table.table_id+"-"+index}
-              initial={false} animate={{x,y}} transition={{type:"spring",stiffness:120,damping:18}}
+              initial={false} animate={{x,y}} transition={reduceMotion ? { duration: 0 } : {type:"spring",stiffness:120,damping:18}}
               pointerEvents="none">
               <OverheadSeat guest={guest} angle={angle} scale={seatScale*overhead.scale}
                 moved={!!guest&&isPreviewMode&&movedIdSet.has(guest.guest_id)} />
@@ -698,35 +700,35 @@ export function FloorMap({
         {/* Bottom hint */}
         {!selectedTable && (
           <div className="pointer-events-none absolute bottom-5 left-6 max-sm:hidden rounded-full bg-stone-950/80 border border-stone-800/80 px-3 py-1 text-[10px] text-stone-400 backdrop-blur">
-            Click any table to inspect seated guests, warmth &amp; draught score
+            Select a table to see guests, warmth and draught risk.
           </div>
         )}
 
         {/* Clickable Table Inspector Drawer */}
         {selectedTable && (
-          <div className="absolute right-5 top-5 z-30 max-h-[90%] overflow-auto w-80 max-w-[calc(100%-2.5rem)] rounded-2xl border border-amber-500/30 bg-[#0b0f1a]/95 backdrop-blur-xl p-4 shadow-[0_20px_50px_rgba(0,0,0,0.75)]">
+          <div role="region" aria-label={`Guests at ${selectedTable.label}`} className="table-inspector absolute right-5 top-5 z-30 max-h-[90%] overflow-auto w-80 max-w-[calc(100%-2.5rem)] rounded-2xl border border-amber-500/30 bg-[var(--surface)] backdrop-blur-xl p-4 shadow-lg">
             <div className="flex items-start justify-between gap-2 border-b border-stone-800 pb-2.5">
               <div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-sm font-semibold text-stone-50">
                     {selectedTable.label}{" "}
-                    <span className="font-mono text-amber-300">
+                    <span className="font-mono text-[var(--wine)]">
                       ({selectedTable.table_id})
                     </span>
                   </h3>
                   {selectedTable.wheelchair_accessible && (
                     <span className="inline-flex items-center gap-1 rounded-full bg-cyan-500/15 px-2 py-0.5 text-[10px] font-medium text-cyan-200 border border-cyan-500/30">
                       <Accessibility className="h-3 w-3" />
-                      Max {selectedTable.max_wheelchairs} WC
+                      Wheelchair limit · {selectedTable.max_wheelchairs}
                     </span>
                   )}
                 </div>
                 <p className="text-[11px] text-stone-400 mt-0.5">
-                  Zone: <span className="text-stone-200">{selectedTable.zone}</span> •{" "}
+                  Area · <span className="text-stone-200">{selectedTable.zone.replaceAll("_", " ")}</span> •{" "}
                   <span className="font-mono">
                     {selectedUsedUnits}/{selectedTable.max_slot_units}
                   </span>{" "}
-                  slot-units
+                  seat units
                 </p>
                 <p className="mt-1 text-xs text-stone-200">
                   {setup.wheelchairs} wheelchair spaces used · {setup.standard} regular chairs ({setup.vacant} vacant)
@@ -748,17 +750,17 @@ export function FloorMap({
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
               <div className="rounded-xl bg-stone-950/75 border border-stone-800/80 p-2.5">
                 <div className="flex items-center gap-1 text-[10px] text-stone-400">
-                  <Flame className="h-3 w-3 text-amber-400" />
-                  Warmth Score
+                  <Flame className="h-3 w-3 text-[var(--wine)]" />
+                  Warmth
                 </div>
-                <div className="mt-0.5 font-semibold font-mono text-amber-300">
+                <div className="mt-0.5 font-semibold font-mono text-[var(--wine)]">
                   {selectedTable.warmth_score.toFixed(1)} / 10
                 </div>
               </div>
               <div className="rounded-xl bg-stone-950/75 border border-stone-800/80 p-2.5">
                 <div className="flex items-center gap-1 text-[10px] text-stone-400">
                   <Wind className="h-3 w-3 text-sky-400" />
-                  Draught Risk
+                  Draught risk
                 </div>
                 <div className="mt-0.5 font-semibold font-mono text-sky-300">
                   {Math.round(selectedTable.draught_risk * 100)}%
@@ -768,9 +770,9 @@ export function FloorMap({
 
             <div className="mt-3">
               <div className="text-[10px] font-semibold uppercase tracking-widest text-stone-400 mb-1.5">
-                Seated Guests ({selectedGuests.length})
+                Seated guests ({selectedGuests.length})
               </div>
-              <div className="max-h-56 overflow-y-auto space-y-1.5 pr-1">
+              <div className="inspector-guests">
                 {selectedGuests.length === 0 ? (
                   <p className="text-xs text-stone-500 italic">
                     No guests seated at this table.
@@ -779,32 +781,33 @@ export function FloorMap({
                   selectedGuests.map((g) => (
                     <div
                       key={g.guest_id}
-                      className="rounded-xl bg-stone-950/85 border border-stone-800/80 px-2.5 py-2 text-xs"
+                      className="inspector-guest"
                     >
-                      <div className="flex items-center justify-between gap-1">
-                        <span className="font-medium text-stone-100 truncate">
+                      <div className="flex flex-wrap items-center justify-between gap-1">
+                        <span className="font-semibold text-stone-100 break-words">
                           {g.name}
                         </span>
-                        <div className="flex items-center gap-1 shrink-0">
+                        <div className="flex flex-wrap items-center gap-1">
+                          {g.is_pinned && <span className="badge">Pinned</span>}
                           {g.needs_wheelchair && (
                             <span className="rounded bg-cyan-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-cyan-200">
-                              WC 2u
+                              Wheelchair · 2 units
                             </span>
                           )}
                           {g.is_elderly && (
-                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200">
+                            <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-[var(--wine)]">
                               Elderly
                             </span>
                           )}
                           {g.avoid_guest_ids.length > 0 && (
                             <span className="inline-flex items-center gap-0.5 rounded bg-rose-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-rose-200">
                               <ShieldAlert className="h-2.5 w-2.5" />
-                              Uncle
+                              Conflict
                             </span>
                           )}
                           {g.is_flexible && (
                             <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-200">
-                              Flex
+                              Flexible
                             </span>
                           )}
                         </div>
@@ -813,7 +816,7 @@ export function FloorMap({
                         {getPlacementReason(g, selectedTable)}
                         {g.family_tags && <p className="capitalize">{[g.family_tags.side, g.family_tags.branch].filter(Boolean).join(" / ")}</p>}
                         {Array.from(relationshipNotes.get(g.guest_id) ?? []).map(note => (
-                          <p key={note} className="text-amber-200">{note}</p>
+                          <p key={note} className="text-[var(--wine)]">{note}</p>
                         ))}
                       </div>
                     </div>

@@ -1,12 +1,12 @@
 import { useState, useRef, useEffect } from "react";
+import { ArrowLeft, MessagesSquare, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle } from "lucide-react";
 import { approve, loadEvent, type Plan } from "@/lib/events";
 import {
   layout,
   solveSeatingPlan,
   applyOverrideOptionsToTables,
-  resolveLocalConflictDelta,
 } from "@/lib/eventStore";
-import { check, setupChanges, swapCandidate } from "@/lib/roster";
+import { check, setupChanges, capacity, units } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
@@ -22,6 +22,7 @@ type Change = {
   raw: string | null;
   delta: StructuredDelta | null;
   options?: OverrideOptions;
+  arrivalId?: string;
 };
 const empty: Change = { raw: null, delta: null };
 export function Workspace({
@@ -111,6 +112,7 @@ export function Workspace({
         event_id: event.id,
         version: event.latest ?? 0,
         guests: draft?.guests ?? [],
+        importName: draft?.importName,
         source: draft?.source ?? null,
       });
     } catch (e) {
@@ -124,6 +126,22 @@ export function Workspace({
     if (lock.current) return;
     const d = draft ?? (latest && copy(latest));
     if (!d) return;
+    if (change.raw) {
+      const query = change.raw.match(/^(?:is )?table\s*(\d+)\s+(?:is )?(?:full|free|available)[?.!]?$/i);
+      const seats = /^(?:how many|kitne|kitni)\b.*\b(?:seats?|chairs?|places?)\b/i.test(change.raw);
+      if (seats || query) {
+        const tableId = query?.[1] ?? change.raw.match(/\b(?:table\s*|T)(\d+)\b/i)?.[1];
+        const tid = tableId ? "T" + tableId : null;
+        const tables = d.tables.filter(t => !tid || t.table_id === tid);
+        const guests = d.guests.filter(g => !tid || g.current_table_id === tid);
+        const remaining = capacity(tables) - units(guests);
+        setNotice(tables.length
+          ? (tid ?? "Hall") + " · " + Math.abs(remaining) + (remaining < 0 ? " units short" : " regular seat units free")
+          : "Unknown table " + tid);
+        setChat(false);
+        return;
+      }
+    }
     setChat(false);
     setManual(false);
     update(d);
@@ -134,71 +152,60 @@ export function Workspace({
       d.tables,
       change.options ?? null,
     );
-    let tables = swapCandidate(d.guests, configured);
-    const problems = check(d.guests, tables).errors;
-    if (
-      problems.length &&
-      !(d.guests.length === 0 && (change.delta?.add_families || change.raw))
-    ) {
-      setError(problems.join(" "));
-      return;
+    const activeIds = new Set(d.guests.map(g => g.guest_id));
+    const retired = new Set<string>();
+    for (const plan of history) {
+      for (const guest of plan.guests) {
+        if (!activeIds.has(guest.guest_id)) retired.add(guest.guest_id);
+      }
     }
     lock.current = true;
     setBusy("Finding seats and verifying rules…");
     try {
-      let res = await solveSeatingPlan({
+      const res = await solveSeatingPlan({
         event_id: event.id,
-        current_tables: tables === configured ? d.tables : tables,
+        current_tables: d.tables,
         current_guests: d.guests,
         mode: d.guests.some((g) => g.current_table_id) ? "repair" : "initial",
         raw_message: change.raw,
-        structured_delta:
-          change.delta ??
-          (change.raw ? resolveLocalConflictDelta(change.raw, d.guests) : {}),
-        override_options: tables === configured ? (change.options ?? {}) : {},
+        structured_delta: change.delta ?? (change.raw ? null : {}),
+        override_options: change.options ?? {},
+        allow_chair_swaps: true,
+        arrival_id: change.arrivalId,
+        retired_guest_ids: [...retired],
+        prior_assignments: Object.fromEntries(
+          (latest?.guests ?? []).map(g => [g.guest_id, g.current_table_id]),
+        ),
       });
       if (id !== revision.current) return;
-      // The parser may only reveal wheelchair demand after a live RSVP.
-      // Retry the already-expanded roster once, without applying arrivals twice.
-      if (
-        res.status === "INFEASIBLE" &&
-        res.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
-      ) {
-        const arrivals = res.updated_guests;
-        const candidate = swapCandidate(arrivals, tables);
-        if (candidate !== tables && !check(arrivals, candidate).errors.length) {
-          tables = candidate;
-          res = await solveSeatingPlan({
-            event_id: event.id,
-            current_guests: arrivals,
-            current_tables: tables,
-            mode: arrivals.some((g) => g.current_table_id)
-              ? "repair"
-              : "initial",
-            raw_message: null,
-            structured_delta: {},
-            override_options: {},
-          });
-          if (id !== revision.current) return;
-        }
-      }
       if (res.status === "INFEASIBLE") {
         setFailed(res);
         setError(res.explanation);
         return;
       }
+      const tables = configured.map(t => {
+        const count = res.wheelchair_changes?.[t.table_id];
+        if (count === undefined) return t;
+        if (!t.wheelchair_accessible || count <= t.max_wheelchairs ||
+            count > (t.wheelchair_limit ?? Math.floor(t.max_slot_units / 2))) {
+          throw Error("Invalid proposed wheelchair setup at " + t.table_id);
+        }
+        return { ...t, max_wheelchairs: count };
+      });
       if (
         res.status !== "FEASIBLE" ||
         !res.verified ||
         !res.metrics ||
-        !res.updated_guests.length ||
+        res.metrics.total_guests !== res.updated_guests.length ||
+        (!res.updated_guests.length && !change.delta?.remove_guest_ids && !change.raw) ||
         res.updated_guests.some((g) => !g.current_table_id) ||
-        check(res.updated_guests, tables).errors.length
+        (res.updated_guests.length > 0 && check(res.updated_guests, tables).errors.length)
       )
         throw Error(
           "Could not verify this plan. Review guest rules and retry.",
         );
       const old = new Map(latest?.guests.map((g) => [g.guest_id, g]));
+      const reasons = new Map(res.moved_guests.map(m => [m.guest_id, m.reason]));
       const moves = res.updated_guests
         .filter(
           (g) => old.get(g.guest_id)?.current_table_id !== g.current_table_id,
@@ -208,14 +215,11 @@ export function Workspace({
           name: g.name,
           from_table_id: old.get(g.guest_id)?.current_table_id ?? null,
           to_table_id: g.current_table_id!,
-          reason:
-            res.moved_guests.find((m) => m.guest_id === g.guest_id)?.reason ??
-            "",
+          reason: reasons.get(g.guest_id) ?? "",
         }));
+      const seated = new Set(res.updated_guests.map(g => g.guest_id));
       const removed = (latest?.guests ?? [])
-        .filter(
-          (g) => !res.updated_guests.some((x) => x.guest_id === g.guest_id),
-        )
+        .filter(g => !seated.has(g.guest_id))
         .map((g) => g.name + " · " + g.guest_id);
       verifiedRevision.current = id;
       const plan: Plan = {
@@ -290,7 +294,7 @@ export function Workspace({
   const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
   const previous = history.find((p) => p.version === draft?.source);
   return (
-    <div className="app-shell">
+    <div className={map ? "app-shell workspace viewing-plan" : "app-shell workspace"}>
       <header className="bar">
         <button
           disabled={!!busy}
@@ -298,9 +302,9 @@ export function Workspace({
             if (!draft || confirm("Leave and discard unsaved work?")) back();
           }}
         >
-          ← My Events
+          <ArrowLeft size={16} aria-hidden /> My Events
         </button>
-        <strong className="brand">{event.name}</strong>
+        <strong className="brand">{draft || map ? event.name : "Baithak"}</strong>
         <span>
           {event.latest === null
             ? "No approved plan"
@@ -313,32 +317,32 @@ export function Workspace({
           (!view || view === latest) && (
             <>
               <button onClick={() => setChat(true)}>
-                Planner copilot · RSVP
+                <MessagesSquare size={16} aria-hidden /> Planner Copilot
               </button>
               <button onClick={() => setManual(true)}>
-                Families & relationships
+                <Users size={16} aria-hidden /> Families & relationships
               </button>
             </>
           )}
       </header>
       {notice && (
         <p role="status" className="flash">
-          {notice}
+          <CheckCircle2 size={18} aria-hidden /> {notice}
         </p>
       )}
       {busy && (
-        <p role="status" className="flash">
-          {busy}
+        <p role="status" className="flash loading">
+          <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden /> {busy}
         </p>
       )}
       {map ? (
         <>
-          <div className="bar">
+          <div className="bar plan-bar">
             {simulation ? (
               <>
-                <strong>Simulation · Unsaved</strong>
+                <strong className="badge">Simulation · Unsaved</strong>
                 {latest && (
-                  <button onClick={() => setCompare(!compare)}>
+                  <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
                     {compare ? "Show proposed" : "Show approved"}
                   </button>
                 )}
@@ -373,6 +377,7 @@ export function Workspace({
                 </button>
               </>
             )}
+            {map.importName && <span className="roster-source">Imported · {map.importName}</span>}
             <TopScoreboard plan={map} proposed={map === simulation} />
           </div>
           <FloorMap
@@ -388,10 +393,22 @@ export function Workspace({
         <main className="desk">
           {error && (
             <section role="alert">
+              <AlertCircle size={22} aria-hidden />
               {failed && (
-                <h3>Infeasible · {failed.infeasible_details?.bottleneck}</h3>
+                <h3>
+                  {failed.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
+                    ? "The hall needs more wheelchair spaces."
+                    : failed.infeasible_details?.bottleneck === "SEAT_CAPACITY"
+                      ? "The hall needs more seats."
+                      : "Some seating requirements conflict."}
+                </h3>
               )}
               {error}
+              {error.includes("This RSVP is already") && (
+                <button disabled={!!busy} onClick={() =>
+                  solve({ ...last, arrivalId: crypto.randomUUID() })
+                }>Preview as a separate arrival</button>
+              )}
               {failed?.infeasible_details?.options
                 .filter(
                   (o) =>
@@ -412,7 +429,7 @@ export function Workspace({
                 <p>Review hall settings and guest rules below.</p>
               ) : (
                 draft && (
-                  <button onClick={() => solve(last)}>Retry solve</button>
+                  <button onClick={() => solve(last)}>Try again</button>
                 )
               )}
             </section>
@@ -420,18 +437,31 @@ export function Workspace({
           <fieldset disabled={!!busy}>
             {!draft ? (
               <>
-                <h1>{event.name}</h1>
-                <p>
-                  {[event.couple, event.date, event.venue]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
+                <div className="event-summary">
+                  <span className="eyebrow">Event overview</span>
+                  <h1>{event.name}</h1>
+                  {(event.couple || event.date || event.venue) && (
+                    <p>{[event.couple, event.date && new Date(event.date + "T00:00:00")
+                      .toLocaleDateString(undefined, {dateStyle: "long"}), event.venue]
+                      .filter(Boolean).join(" · ")}</p>
+                  )}
+                </div>
                 {latest && (
-                  <section>
-                    <h2>Approved plan · v{latest.version}</h2>
+                  <section className="approved-plan">
+                    {latest.venue && <svg className="plan-thumbnail" viewBox={`0 0 ${latest.venue.size.width} ${latest.venue.size.height}`} aria-hidden="true">
+                      {latest.tables.map(table => (
+                        <g key={table.table_id} transform={`translate(${table.x} ${table.y})`}>
+                          <circle r="30" stroke="currentColor" strokeWidth="8" strokeDasharray="8 8" fill="none" />
+                          <circle r="21" fill="currentColor"/>
+                        </g>
+                      ))}
+                    </svg>}
+                    <span className="badge approved"><CheckCircle2 size={16} aria-hidden /> Approved</span>
+                    <h2>Seating plan · Version {latest.version}</h2>
                     <p>
                       {event.guests} guests · {event.tables} tables
                     </p>
+                    {latest.importName && <p className="roster-source">Imported · {latest.importName}</p>}
                     <button className="primary" onClick={() => setView(latest)}>
                       View Approved Plan
                     </button>
@@ -460,13 +490,14 @@ export function Workspace({
                     </details>
                   </section>
                 )}
-                <h2>Customize Seating</h2>
-                <div className="columns">
-                  <section>
-                    <h3>Use previous</h3>
+                <h2>Customize seating</h2>
+                <div className="columns setup-options">
+                  <section className="saved-option" data-available={!!latest}>
+                    <History size={23} aria-hidden />
+                    <h3>Start from a saved plan</h3>
                     {latest ? (
                       <label>
-                        Source version
+                        Choose a version
                         <select
                           value={source ?? ""}
                           onChange={(e) => setSource(Number(e.target.value))}
@@ -479,7 +510,7 @@ export function Workspace({
                         </select>
                       </label>
                     ) : (
-                      <p>Approve a plan to reuse its layout and roster.</p>
+                      <p>Once you approve a plan, you can reuse its hall and guest list here.</p>
                     )}
                     <button
                       disabled={!chosen}
@@ -488,8 +519,9 @@ export function Workspace({
                       Use previous
                     </button>
                   </section>
-                  <section>
-                    <h3>New custom</h3>
+                  <section className="new-option">
+                    <Armchair size={23} aria-hidden />
+                    <h3>Set up a new hall</h3>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -499,7 +531,7 @@ export function Workspace({
                       }}
                     >
                       <label>
-                        Tables · 4–80
+                        Number of tables (4–80)
                         <input
                           name="count"
                           type="number"
@@ -510,24 +542,24 @@ export function Workspace({
                           onChange={(e) => setNewCount(e.target.value)}
                         />
                       </label>
-                      <p role="status">
+                      <p role="status" className="capacity-readout">
                         {Number.isInteger(+newCount) &&
                         +newCount >= 4 &&
                         +newCount <= 80
-                          ? +newCount * 10 + " seat units · 10 per table"
+                          ? <><strong>{+newCount * 10}</strong> seat units · 10 per table</>
                           : "Enter 4 to 80 tables."}
                       </p>
-                      <button className="primary">New custom</button>
+                      <button className={latest ? "" : "primary"}>Create seating draft</button>
                     </form>
                   </section>
                 </div>
               </>
             ) : (
               <>
+                <span className="eyebrow">Unsaved draft</span>
                 <div className="line">
                   <h2>
-                    Seating draft ·{" "}
-                    {previous ? "From v" + previous.version : "New hall"}
+                    {previous ? "Edit seating from version " + previous.version : "Hall and guest list"}
                   </h2>
                   <button
                     onClick={() => {
@@ -578,7 +610,7 @@ export function Workspace({
       )}
       {chat && (
         <Overlay label="Planner copilot" close={() => setChat(false)}>
-          <div className="ml-auto h-full max-w-lg overflow-auto bg-white p-4">
+          <div className="copilot-panel ml-auto h-full max-w-lg overflow-auto p-4">
             <button onClick={() => setChat(false)}>Close copilot</button>
             <CopilotSidebar
               activityStage="idle"
@@ -612,6 +644,7 @@ export function Workspace({
           if (lock.current) e.preventDefault();
         }}
       >
+        <span className="eyebrow">Confirm approval</span>
         <h2>
           Save version {simulation?.version} of {event.name}?
         </h2>
@@ -637,7 +670,7 @@ export function Workspace({
                   confirmation.current?.close();
                   update(proposalDraft());
                   setNotice(
-                    "Latest version loaded. Review your retained draft and generate again.",
+                    "The latest plan is open. Review your draft and generate seating again.",
                   );
                 } catch (e) {
                   setSaveError(String(e));
@@ -684,6 +717,7 @@ function SwapDialog({
   );
   return (
     <dialog ref={ref} aria-labelledby="swap-title" onCancel={cancel}>
+      <span className="eyebrow">Wheelchair access</span>
       <h2 id="swap-title">Allow automatic chair swap?</h2>
       {release > 0 && (
         <p>
@@ -726,8 +760,7 @@ function SwapDialog({
         </p>
       )}
       <p>
-        Allowing opens the simulation. The approved plan stays unchanged until
-        you confirm the save.
+        Allow the swap to preview the new seating. Your approved plan stays the same until you save.
       </p>
       <button onClick={cancel}>Cancel</button>{" "}
       <button className="primary" onClick={allow}>

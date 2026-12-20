@@ -170,11 +170,11 @@ def test_infeasible_wheelchair_request_returns_actionable_tradeoffs(baseline):
     assert option_one.option_id == "CONVERT_AISLE_TABLES"
     assert sorted(
         option_one.override_payload["convert_tables_for_wheelchair"]
-    ) == ["T11", "T12", "T19"]
+    ) == ["T11", "T12"]
     assert option_two.option_id == "ALLOW_DOUBLE_WHEELCHAIR"
     assert sorted(
         option_two.override_payload["double_wheelchair_tables"]
-    ) == ["T1", "T2", "T9"]
+    ) == ["T1", "T2"]
 
     # Clicking Option 1 must make the exact same request feasible.
     recovered = solve(

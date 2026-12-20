@@ -67,6 +67,7 @@ export function GuestImport({
   }, [file, error, guests, merge]);
   function clear() {
     read.current++;
+    setMerge(false);
     setSelected("");
     setFile("");
     setError("");
@@ -75,19 +76,22 @@ export function GuestImport({
   const ids = new Set(guests.map((g) => g.guest_id));
   const added =
     review?.imported.filter((g) => !ids.has(g.guest_id)).length ?? 0;
-  const problems = review ? reviewSetup(review.guests, tables).errors : [];
+  const problems = useMemo(
+    () => review ? reviewSetup(review.guests, tables).errors : [],
+    [review, tables],
+  );
   return (
     <section id="roster">
-      <h3>Guest list</h3>
+      <h3><span aria-hidden="true">02</span>Guest list</h3>
       {importName && (
-        <div className="filename">
+        <div className="filename" role="status">
           <FileSpreadsheet size={19} />
           <span>Imported · {importName}</span>
         </div>
       )}
       {!!guests.length && <Totals guests={guests} />}
       <div
-        className="drop"
+        className={importName && !selected ? "drop compact-drop" : "drop"}
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -95,8 +99,11 @@ export function GuestImport({
         }}
       >
         <label>
-          <span className="pick-file"><Upload size={17}/>{selected||importName?"Change file":"Choose CSV"} or drop it here</span>
-          <small>CSV UTF-8 · up to 1 MB and 800 guests</small>
+          <span className="pick-file">
+            <Upload size={17} />
+            {selected || importName ? "Change file" : "Choose a CSV or drop it here"}
+          </span>
+          {(!importName || selected) && <small>CSV UTF-8 · up to 1 MB and 800 guests</small>}
           <input
             type="file"
             className="sr-only"
@@ -135,12 +142,12 @@ export function GuestImport({
       {selected && (
         <p className="filename" role="status">
           <FileSpreadsheet size={18} />
-          {selected} ·{" "}
+          <span>{selected} ·{" "}
           {issue
             ? "Needs correction"
             : review
               ? "Ready for review"
-              : "Reading…"}
+              : "Reading…"}</span>
         </p>
       )}
       {selected && !!guests.length && (
@@ -156,8 +163,9 @@ export function GuestImport({
             </select>
           </label>
           <p>
-            Merge keeps omitted columns. A blank cell clears an optional field.
-            Replacement removes absent IDs and their rules.
+            {merge
+              ? "Missing columns keep their previous values. Blank cells clear optional fields."
+              : "Guests missing from this file and their seating rules will be removed."}
           </p>
         </>
       )}
@@ -178,7 +186,7 @@ export function GuestImport({
                   <th>Change</th>
                   <th>Guest</th>
                   <th>Family</th>
-                  <th>Requirements & links</th>
+                  <th>Needs and relationships</th>
                 </tr>
               </thead>
               <tbody>
@@ -243,13 +251,13 @@ export function GuestImport({
   );
 }
 export function Totals({ guests }: { guests: Guest[] }) {
+  const families = new Set(guests.map((g) => g.family_id)).size;
+  const wheelchairUsers = chairs(guests);
   return (
     <p>
-      {guests.length} guests · {new Set(guests.map((g) => g.family_id)).size}{" "}
-      {new Set(guests.map((g) => g.family_id)).size === 1
-        ? "family"
-        : "families"}{" "}
-      · {chairs(guests)} wheelchair users · {units(guests)} seat units
+      {guests.length} {guests.length === 1 ? "guest" : "guests"} · {families}{" "}
+      {families === 1 ? "family" : "families"} · {wheelchairUsers} wheelchair{" "}
+      {wheelchairUsers === 1 ? "user" : "users"} · {units(guests)} seat units
     </p>
   );
 }

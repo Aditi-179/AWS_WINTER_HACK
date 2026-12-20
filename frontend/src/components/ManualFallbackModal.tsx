@@ -50,7 +50,11 @@ export function ManualFallbackModal({
     if (isLoading) return;
     if (mode !== "add") {
       if (!guest) return;
-      if (mode === "tags") {
+      if (mode === "cancel") {
+        onSubmitDelta({ remove_guest_ids: [first] });
+      } else if (mode === "wheelchair") {
+        onSubmitDelta({ update_guests: [{ guest_id: first, needs_wheelchair: !guest.needs_wheelchair }] });
+      } else if (mode === "tags") {
         onSubmitDelta({ family_tags: [{ family_id: guest.family_id,
           tags: side ? { side, branch: branch || null } : null }] });
       } else if (first !== second && guests.some(g => g.guest_id === second)) {
@@ -78,15 +82,15 @@ export function ManualFallbackModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[rgb(48_43_39_/_0.48)] backdrop-blur-md p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="manual-modal-title"
     >
-      <div className="w-full max-w-md max-h-[90vh] overflow-y-auto rounded-2xl border border-amber-500/25 bg-[#0b0f1a] p-5 shadow-[0_24px_60px_rgba(0,0,0,0.8)]">
+      <div className="family-sheet">
         <div className="flex items-center justify-between border-b border-stone-800 pb-3">
           <div className="flex items-center gap-2">
-            <UserPlus className="h-4 w-4 text-amber-400" />
+            <UserPlus className="h-4 w-4 text-[var(--wine)]" />
             <h2
               id="manual-modal-title"
               className="text-sm font-semibold text-stone-100"
@@ -96,6 +100,7 @@ export function ManualFallbackModal({
           </div>
           <button
             type="button"
+            aria-label="Close families and relationships"
             onClick={onClose}
             className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 cursor-pointer"
           >
@@ -103,13 +108,17 @@ export function ManualFallbackModal({
           </button>
         </div>
 
+        <label>What would you like to do?
         <select aria-label="Action" className={field} value={mode}
           onChange={e => { setMode(e.target.value); setFirst(""); setSecond(""); }}>
           <option value="add">Add family</option>
+          <option value="cancel">Cancel a guest’s RSVP</option>
+          <option value="wheelchair">Change wheelchair requirement</option>
           <option value="link">Manage a relationship</option>
           <option value="tags">Set wedding side and family branch</option>
         </select>
 
+        </label>
         <form onSubmit={handleSubmit} className="mt-4 space-y-3">
           {mode !== "add" ? (
             <div className="space-y-3 text-xs text-stone-300">
@@ -129,7 +138,11 @@ export function ManualFallbackModal({
                   </option>)}
                 </select>
               </label>
-              {mode === "tags" ? <>
+              {mode === "cancel" ? (
+                <p>Preview removing this guest. Reassign required guardians or caregivers first.</p>
+              ) : mode === "wheelchair" ? (
+                <p>{guest?.needs_wheelchair ? "Change to a regular chair." : "Request a wheelchair space."}</p>
+              ) : mode === "tags" ? <>
                 <label className="block">Wedding side
                   <select className={field} value={side} onChange={e => {
                     setSide(e.target.value as typeof side); setBranch("");
@@ -159,14 +172,14 @@ export function ManualFallbackModal({
                     </option>)}
                   </select>
                 </label>
-                <p className="text-amber-200">{linked ? "Preview removing this relationship." :
+                <p className="text-[var(--wine)]">{linked ? "Preview removing this relationship." :
                   required ? "Both guests must share a table." : "The solver will prefer seating them together."}</p>
               </>}
             </div>
           ) : <>
           <div>
             <label className="block text-xs font-medium text-stone-300 mb-1">
-              Family Surname
+              Family name
             </label>
             <input
               type="text"
@@ -180,7 +193,7 @@ export function ManualFallbackModal({
           <div className="grid grid-cols-3 gap-2.5">
             <div>
               <label className="block text-xs font-medium text-stone-300 mb-1">
-                Total Guests
+                Total guests
               </label>
               <input
                 type="number"
@@ -227,9 +240,9 @@ export function ManualFallbackModal({
                 type="checkbox"
                 checked={prefersWarmth}
                 onChange={(e) => setPrefersWarmth(e.target.checked)}
-                className="rounded border-stone-700 bg-stone-950 text-amber-500"
+                className="rounded border-stone-700 bg-stone-950 text-[var(--wine)]"
               />
-              Prefers Heater Warmth
+              Prefer warm seats
             </label>
 
             <label className="inline-flex items-center gap-2 cursor-pointer">
@@ -239,7 +252,7 @@ export function ManualFallbackModal({
                 onChange={(e) => setIsFlexible(e.target.checked)}
                 className="rounded border-stone-700 bg-stone-950 text-emerald-500"
               />
-              Flexible Friends
+              Flexible seating
             </label>
           </div>
 
@@ -255,9 +268,9 @@ export function ManualFallbackModal({
             <button
               type="submit"
               disabled={isLoading}
-              className="rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-50 cursor-pointer"
+              className="rounded-xl primary px-4 py-2 text-xs font-semibold text-[#241f1c] disabled:opacity-50 cursor-pointer"
             >
-              {isLoading ? "Solving..." : mode === "link" && linked ? "Preview removal" : "Solve & Preview"}
+              {isLoading ? "Finding seats…" : mode === "link" && linked ? "Preview removal" : "Preview seating"}
             </button>
           </div>
         </form>

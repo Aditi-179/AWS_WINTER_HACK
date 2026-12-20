@@ -5,7 +5,6 @@ import type {
   OverrideOptions,
   SolveRequest,
   SolveResponse,
-  StructuredDelta,
   Table,
 } from "@/types/seating";
 
@@ -35,13 +34,6 @@ export async function solveSeatingPlan(
       ? undefined
       : value,
   );
-  if (
-    API_BASE_URL.startsWith("https://") &&
-    new TextEncoder().encode(body).length > 261900
-  )
-    throw Error(
-      "Request exceeds the workflow limit. Reduce roster size or use the local service.",
-    );
   const res = await fetch(`${API_BASE_URL}/seating/solve`, {
     method: "POST",
     signal: AbortSignal.timeout(30000),
@@ -105,7 +97,7 @@ export function applyOverrideOptionsToTables(
       } else {
         next.wheelchair_accessible = true;
         next.max_wheelchairs = Math.max(next.max_wheelchairs, 1);
-        next.max_slot_units = Math.max(4, next.max_slot_units - 2);
+        next.max_slot_units -= 2;
         next.zone = "wheelchair_aisle";
       }
     }
@@ -115,53 +107,11 @@ export function applyOverrideOptionsToTables(
       next.max_slot_units = Math.min(next.max_slot_units, 6);
       next.zone = "wheelchair_aisle";
     }
+    if (next.wheelchair_limit != null) {
+      next.wheelchair_limit = Math.min(next.wheelchair_limit, Math.floor(next.max_slot_units / 2));
+    }
     return next;
   });
-}
-
-/**
- * Resolves Hinglish uncle-conflict instructions (e.g.,
- * "Sharma Uncle aur Verma Uncle ko alag rakhna.") into `avoid_pairs`
- * so the local dev solver can enforce the new constraint deterministically.
- */
-export function resolveLocalConflictDelta(
-  rawMessage: string,
-  guests: Guest[],
-): StructuredDelta | null {
-  const lower = rawMessage.toLowerCase();
-  const isConflictIntent =
-    /\b(alag|apart|separate|door|conflict|avoid|mat bithana)\b/.test(lower);
-  if (!isConflictIntent) return null;
-
-  // Extract two surname/name tokens around "aur" / "and" / "vs"
-  const pairMatch = rawMessage.match(
-    /([A-Za-z]+)(?:\s+uncle|\s+ji)?\s+(?:aur|and|&|vs)\s+([A-Za-z]+)/i,
-  );
-  if (!pairMatch) return null;
-
-  const firstQuery = pairMatch[1].toLowerCase();
-  const secondQuery = pairMatch[2].toLowerCase();
-
-  const pickGuest = (query: string, excludeId?: string): Guest | undefined => {
-    const matches = guests.filter(
-      (g) => g.guest_id !== excludeId && g.name.toLowerCase().includes(query),
-    );
-    if (matches.length === 0) return undefined;
-    // Prefer an "Uncle" or non-elderly adult if available
-    return (
-      matches.find((g) => g.name.toLowerCase().includes("uncle")) ||
-      matches.find((g) => !g.is_elderly && !g.needs_wheelchair) ||
-      matches[0]
-    );
-  };
-
-  const g1 = pickGuest(firstQuery);
-  const g2 = pickGuest(secondQuery, g1?.guest_id);
-  if (!g1 || !g2) return null;
-
-  return {
-    avoid_pairs: [[g1.guest_id, g2.guest_id]],
-  };
 }
 
 /**
@@ -177,8 +127,6 @@ export function computeEventMetrics(tables: Table[], guests: Guest[]): Metrics {
 
   const wcCounts = new Map<string, number>();
   let elderlyInDraught = 0;
-  let warmthScoreSum = 0;
-  let warmthEligible = 0;
 
   for (const g of guests) {
     if (!g.current_table_id) continue;
@@ -190,10 +138,6 @@ export function computeEventMetrics(tables: Table[], guests: Guest[]): Metrics {
     }
     if (g.is_elderly && t.draught_risk > 0.35) {
       elderlyInDraught += 1;
-    }
-    if (g.prefers_warmth || g.is_elderly) {
-      warmthEligible += 1;
-      warmthScoreSum += Math.min(1, t.warmth_score / 8.5);
     }
   }
 
@@ -228,18 +172,8 @@ export function computeEventMetrics(tables: Table[], guests: Guest[]): Metrics {
     }
   }
 
-  const warmthPct =
-    warmthEligible > 0 ? (warmthScoreSum / warmthEligible) * 100 : 100;
-  const penalty =
-    elderlyInDraught * 10 + uncleConflicts * 20 + wheelchairViolations * 20;
-  const happinessScore = Math.max(
-    0,
-    Math.min(100, Math.round(92 * 0.4 + warmthPct * 0.6 - penalty)),
-  );
-
   return {
     total_guests: guests.length,
-    happiness_score: happinessScore,
     stability_percent: 100,
     moved_existing_count: 0,
     uncle_conflicts: uncleConflicts,
