@@ -129,6 +129,48 @@ Resources:
       RouteKey: "POST /seating/solve"
       Target: !Sub "integrations/${SolveIntegration}"
 
+  BaithakDataTable:
+    Type: AWS::DynamoDB::Table
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      TableName: BaithakData
+      BillingMode: PAY_PER_REQUEST
+
+      AttributeDefinitions:
+        - AttributeName: PK
+          AttributeType: S
+        - AttributeName: SK
+          AttributeType: S
+
+      KeySchema:
+        - AttributeName: PK
+          KeyType: HASH
+        - AttributeName: SK
+          KeyType: RANGE
+
+      SSESpecification:
+        SSEEnabled: true
+
+  BaithakStorageBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        IgnorePublicAcls: true
+        BlockPublicPolicy: true
+        RestrictPublicBuckets: true
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      VersioningConfiguration:
+        Status: Enabled
+
 Outputs:
   ApiUrl:
     Description: Base URL for NEXT_PUBLIC_API_URL in AWS Amplify
@@ -136,3 +178,19 @@ Outputs:
   StateMachineArn:
     Description: Express Step Functions State Machine ARN
     Value: !Ref BaithakStateMachine
+  
+  DynamoDBTableName:
+    Description: Baithak application database table
+    Value: !Ref BaithakDataTable
+
+  DynamoDBTableArn:
+    Description: Baithak DynamoDB table ARN
+    Value: !GetAtt BaithakDataTable.Arn
+
+  StorageBucketName:
+    Description: Baithak private S3 storage bucket
+    Value: !Ref BaithakStorageBucket
+
+  StorageBucketArn:
+    Description: Baithak S3 bucket ARN
+    Value: !GetAtt BaithakStorageBucket.Arn
