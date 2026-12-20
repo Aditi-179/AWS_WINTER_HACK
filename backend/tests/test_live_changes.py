@@ -191,7 +191,18 @@ def test_separate_single_chairs_cannot_hold_a_wheelchair():
     guests = [guest(str(i), f"T{i // 2 + 1}", is_pinned=True) for i in range(4)]
     guests.append(guest("arrival", needs_wheelchair=True))
     result = solve(SolveRequest(guests=guests, tables=tables, allow_chair_swaps=True))
-    assert result.status == "INFEASIBLE" and not result.infeasible_details.options
+    assert result.status == "INFEASIBLE"
+    assert len(result.infeasible_details.options) == 2
+    for option in result.infeasible_details.options:
+        released = option.override_payload["release_pins"]
+        assert len(released) == 1
+        retry = SolveRequest(guests=guests, tables=tables, allow_chair_swaps=True,
+                             override_options=option.override_payload)
+        plan = solve(retry)
+        assert plan.verified and verify(tables, plan.updated_guests).ok
+        assert all(g.is_pinned == (g.guest_id not in released) for g in plan.updated_guests[:4])
+        assert explain(lambda_handler({"workflow_request": retry.model_dump()}))["verified"]
+    assert all(g.is_pinned for g in guests[:4])
 
 
 def test_large_initial_workflow_offloads_payloads(monkeypatch):

@@ -114,6 +114,8 @@ def _workflow_output(request: SolveRequest, result: dict[str, Any]) -> dict[str,
         )
     for gid in delta.get("unpin_guest_ids") or []:
         pins.pop(gid, None)
+    for gid in request.override_options.release_pins:
+        pins.pop(gid, None)
     output = {
         "request": {
             "current_tables": [t.model_dump() for t in request.current_tables],

@@ -1,5 +1,6 @@
 import { useState, useRef, useLayoutEffect, useMemo, useEffect } from "react";
 import { layout } from "@/lib/eventStore";
+import { climateTables } from "@/lib/climate";
 import { Pin, CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
 import { GuestImport } from "./GuestUploadModal";
 import {
@@ -104,7 +105,11 @@ export function DraftEditor({
             old?.wheelchair_accessible ?? t.wheelchair_accessible,
         };
       });
-      const next = { ...current, ...hall, tables: resized };
+      const next: Draft = { ...current, ...hall, tables: resized };
+      if (current.venue?.climate) {
+        next.venue = { ...(hall.venue ?? current.venue), climate: current.venue.climate };
+        next.tables = climateTables(resized, next.venue, current.venue.climate);
+      }
       change(next);
       if (checkAfterResize.current) setChecked(next);
     } catch {
@@ -428,7 +433,7 @@ export function DraftEditor({
                 : !guests.length
                   ? "Add guests to get started"
                   : canFindAlternatives
-                    ? "Check for a venue conversion"
+                    ? "Check for verified alternatives"
                   : ready
                     ? "Ready to generate seating"
                     : checked === draft

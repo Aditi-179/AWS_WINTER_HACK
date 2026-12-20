@@ -91,6 +91,7 @@ class OverrideOptions(BaseModel):
 
     convert_tables_for_wheelchair: list[str] = Field(default_factory=list)
     double_wheelchair_tables: list[str] = Field(default_factory=list)
+    release_pins: list[str] = Field(default_factory=list)
 
 
 class SolveRequest(BaseModel):
@@ -128,6 +129,8 @@ class Metrics(BaseModel):
     satisfaction_percent: float
     family_cohesion_percent: float
     elderly_comfort_percent: float
+    elderly_warmth_requested: int = 0
+    elderly_warmth_met: int = 0
     utilization_percent: float
     stability_percent: float
     moved_existing_count: int

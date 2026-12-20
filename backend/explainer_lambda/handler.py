@@ -255,6 +255,9 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
     )
     if not verified and violations:
         explanation = f"{explanation} Violations: {'; '.join(violations[:3])}"
+    releases = (request.get("override_options") or {}).get("release_pins")
+    if releases and verified:
+        explanation += " Released pins for " + ", ".join(sorted(releases)) + "."
 
     return pack({
         "status": solver_result.get("status", "FEASIBLE"),

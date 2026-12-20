@@ -228,7 +228,11 @@ export function reviewSetup(guests: Guest[], tables: Table[]) {
       `Swap available. Remove ${extra * 2} regular chairs for ${extra} more wheelchair spaces. You’ll review the tables before accepting.`,
     );
   }
-  const canFindAlternatives = chairs(guests) > spaces(potential) &&
+  // Only invite a pin review if removing the pins clears all local errors.
+  // The server must still verify a concrete alternative before showing it.
+  const pinConflict = result.errors.length > 0 && guests.some(g => g.is_pinned) &&
+    !check(guests.map(g => g.is_pinned ? { ...g, is_pinned: false } : g), potential).errors.length;
+  const canFindAlternatives = pinConflict || chairs(guests) > spaces(potential) &&
     units(guests) <= capacity(tables) &&
     tables.some(t => !t.wheelchair_accessible && t.max_slot_units >= 4 &&
       t.wheelchair_limit !== 0);

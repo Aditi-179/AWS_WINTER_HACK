@@ -18,12 +18,15 @@ import { ManualFallbackModal } from "./ManualFallbackModal";
 import { CopilotSidebar } from "./CopilotSidebar";
 import { FloorMap } from "./FloorMap";
 import { TopScoreboard } from "./TopScoreboard";
+import { Simulation, type Scenario } from "./Simulation";
+import { exposure } from "@/lib/climate";
 
 type Change = {
   raw: string | null;
   delta: StructuredDelta | null;
   options?: OverrideOptions;
   arrivalId?: string;
+  scenario?: Scenario;
 };
 const empty: Change = { raw: null, delta: null };
 export function Workspace({
@@ -35,6 +38,7 @@ export function Workspace({
 }) {
   const [{ event, history }, setData] = useState(initial);
   const latest = history[0] as Plan | undefined;
+  const [lab, setLab] = useState(false);
   const [draft, setDraft] = useState<Draft>(),
     [view, setView] = useState<Plan>(),
     [simulation, setSimulation] = useState<Plan>();
@@ -93,6 +97,7 @@ export function Workspace({
     [],
   );
   function update(next?: Draft) {
+    setLab(false);
     revision.current++;
     setDraft(next);
     setSimulation(undefined);
@@ -141,7 +146,10 @@ export function Workspace({
   }
   async function solve(change: Change) {
     if (lock.current) return;
-    const d = draft ?? (latest && copy(latest));
+    const scenario = change.scenario;
+    const d = scenario && latest
+      ? { ...copy(latest), tables: scenario.tables, venue: scenario.venue }
+      : draft ?? (latest && copy(latest));
     if (!d) return;
     if (change.raw) {
       const query = change.raw.match(/^(?:is )?table\s*(\d+)\s+(?:is )?(?:full|free|available)[?.!]?$/i);
@@ -162,6 +170,7 @@ export function Workspace({
     setChat(false);
     setManual(false);
     update(d);
+    setLab(!!scenario);
     const id = revision.current;
     setLast(change);
     window.scrollTo(0, 0);
@@ -179,11 +188,14 @@ export function Workspace({
     lock.current = true;
     setBusy("Finding seats and verifying rules…");
     try {
+      const started = performance.now();
       const res = await solveSeatingPlan({
         event_id: event.id,
         current_tables: d.tables,
         current_guests: d.guests,
-        mode: d.guests.some((g) => g.current_table_id) ? "repair" : "initial",
+        // Pins in a new roster are constraints, not a previously seated hall.
+        mode: d.guests.some(g => g.current_table_id && (!g.is_pinned || d.source != null))
+          ? "repair" : "initial",
         raw_message: change.raw,
         structured_delta: change.delta ?? (change.raw ? null : {}),
         override_options: change.options ?? {},
@@ -195,6 +207,7 @@ export function Workspace({
         ),
       });
       if (id !== revision.current) return;
+      const requestMs = Math.round(performance.now() - started);
       if (res.status === "INFEASIBLE") {
         setFailed(res);
         setError(res.explanation);
@@ -245,6 +258,8 @@ export function Workspace({
         guests: res.updated_guests,
         version: (event.latest ?? 0) + 1,
         approvedAt: null,
+        verification: { solveMs: res.solve_time_ms, requestMs },
+        scenario: scenario?.description,
         metrics: res.metrics,
         moves,
         removed,
@@ -256,7 +271,10 @@ export function Workspace({
         d.source === null ? undefined : latest?.guests,
       );
       if (changes.length) setSwap({ plan, changes });
-      else setSimulation(plan);
+      else {
+        setLab(false);
+        setSimulation(plan);
+      }
     } catch (e) {
       if (id === revision.current) setError(String(e));
     } finally {
@@ -310,6 +328,11 @@ export function Workspace({
   }
   const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
   const previous = history.find((p) => p.version === draft?.source);
+  const impact = simulation?.scenario && latest && !compare
+    ? {
+        before: exposure(latest.guests, simulation.tables),
+        after: exposure(simulation.guests, simulation.tables),
+      } : null;
   return (
     <div className={map ? "app-shell workspace viewing-plan" : "app-shell workspace"}>
       <header className="bar">
@@ -321,14 +344,22 @@ export function Workspace({
         >
           <ArrowLeft size={16} aria-hidden /> My Events
         </button>
-        <strong className="brand">{draft || map ? event.name : "Baithak"}</strong>
+        <strong className="brand">{draft || map || lab ? event.name : "Baithak"}</strong>
         <span>
           {event.latest === null
             ? "No approved plan"
             : "Approved v" + event.latest}{" "}
           · Saved in this browser
         </span>
-        {!simulation &&
+        {!simulation && (!draft || lab) && (!view || view === latest) && (
+          <nav aria-label="Event dashboard" className="scenario-tabs">
+            <button disabled={!!busy} aria-pressed={!lab}
+              onClick={() => update()}>Overview</button>
+            <button disabled={!!busy} aria-pressed={lab}
+              onClick={() => { if (!lab) { update(); setLab(true); } }}>Simulation</button>
+          </nav>
+        )}
+        {!lab && !simulation &&
           (latest || draft) &&
           !busy &&
           (!view || view === latest) && (
@@ -402,6 +433,14 @@ export function Workspace({
               <Download size={15} aria-hidden /> {exportBusy === "csv" ? "Preparing list…" : "Download guest list"}
             </button>
             <TopScoreboard plan={map} proposed={map === simulation} />
+            {impact && simulation && (
+              <div className="scenario-result">
+                <strong>{simulation.scenario}</strong>
+                <span>Older guests in draughts · {impact.before.draught} → {impact.after.draught}</span>
+                <span>Unmet warmth requests · {impact.before.cold} → {impact.after.cold}</span>
+                <span>Existing guests moved · {moved}</span>
+              </div>
+            )}
           </div>
           {exportError && <p role="alert" className="flash">{exportError}</p>}
           <FloorMap
@@ -411,6 +450,7 @@ export function Workspace({
             venue={map.venue}
             movedGuests={map.moves}
             isPreviewMode={map === simulation}
+            climatePreview={!!simulation?.scenario || !!map.venue?.climate}
           />
         </>
       ) : (
@@ -418,6 +458,7 @@ export function Workspace({
           {error && (
             <section role="alert">
               <AlertCircle size={22} aria-hidden />
+              {failed && <p>Solver time · {failed.solve_time_ms} ms</p>}
               {failed && (
                 <h3>
                   {failed.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
@@ -436,21 +477,25 @@ export function Workspace({
               {failed?.infeasible_details?.options
                 .filter(
                   (o) =>
+                    o.override_payload.release_pins?.length ||
                     o.override_payload.convert_tables_for_wheelchair?.length ||
                     o.override_payload.double_wheelchair_tables?.length,
                 )
                 .map((o) => (
                   <button
                     key={o.option_id}
+                    disabled={!!busy}
                     onClick={() =>
-                      solve({ ...last, options: o.override_payload })
+                      solve({ ...last, options: { ...last.options, ...o.override_payload } })
                     }
                   >
                     {o.title} · {o.impact}
                   </button>
                 ))}
               {failed ? (
-                <p>Review hall settings and guest rules below.</p>
+                <p>{failed.infeasible_details?.options.length
+                  ? "Choose an option to preview it. Your approved plan stays unchanged until you save."
+                  : lab ? "Reset or adjust the scenario and try again." : "Review hall settings and guest rules below."}</p>
               ) : (
                 draft && (
                   <button onClick={() => solve(last)}>Try again</button>
@@ -458,7 +503,17 @@ export function Workspace({
               )}
             </section>
           )}
-          <fieldset disabled={!!busy}>
+          {lab ? latest ? (
+            <Simulation plan={latest} busy={!!busy}
+              clearError={() => { setError(""); setFailed(undefined); }}
+              run={scenario => solve({ scenario, delta: scenario.delta, raw: null })} />
+          ) : (
+            <section>
+              <h2>Start with an approved plan</h2>
+              <p>Set up the hall and approve your first seating plan to simulate emergencies.</p>
+              <button className="primary" onClick={() => update()}>Set up seating</button>
+            </section>
+          ) : <fieldset disabled={!!busy}>
             {!draft ? (
               <>
                 <div className="event-summary">
@@ -615,7 +670,7 @@ export function Workspace({
                 />
               </>
             )}
-          </fieldset>
+          </fieldset>}
         </main>
       )}
       {manual && (
@@ -656,6 +711,7 @@ export function Workspace({
           }}
           allow={() => {
             if (revision.current !== verifiedRevision.current) return;
+            setLab(false);
             setSimulation(swap.plan);
             setSwap(undefined);
           }}
@@ -672,6 +728,9 @@ export function Workspace({
         <h2>
           Save version {simulation?.version} of {event.name}?
         </h2>
+        {!!last.options?.release_pins?.length && (
+          <p><strong>This version removes the table pins for {last.options.release_pins.join(", ")}.</strong></p>
+        )}
         <p>
           {moved} existing guests will move ·{" "}
           {(simulation?.moves.length ?? 0) - moved} added ·{" "}

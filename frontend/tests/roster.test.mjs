@@ -76,6 +76,13 @@ const tables = [
   },
 ];
 
+test("a conflicting pair of pins can request alternatives without changing the roster", () => {
+  const { guests } = parseRoster(header + ",is_pinned,current_table_id,avoid_guest_ids\nA,A,F,true,T1,B\nB,B,G,true,T1,", [], false);
+  const result = reviewSetup(guests, [...tables, { ...tables[0], table_id: "T2", x: 300 }]);
+  assert.ok(result.errors.length && result.canFindAlternatives);
+  assert.ok(guests.every(g => g.is_pinned));
+});
+
 test("local wheelchair demand respects venue ceilings even when total spaces match", () => {
   const hall = ["T1", "T2"].map(table_id => ({
     ...tables[0], table_id, max_slot_units: 6,

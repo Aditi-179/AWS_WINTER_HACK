@@ -55,6 +55,7 @@ export interface VenueRect {
 }
 
 export interface VenueMetadata {
+  climate?: Record<string, number>;
   stage: VenueRect;
   heaters: VenuePoint[];
   doors: VenuePoint[];
@@ -76,6 +77,7 @@ export interface EventState {
 }
 
 export interface OverrideOptions {
+  release_pins?: string[];
   convert_tables_for_wheelchair?: string[];
   double_wheelchair_tables?: string[];
 }
@@ -131,6 +133,8 @@ export interface Metrics {
   satisfaction_percent?: number;
   family_cohesion_percent?: number;
   elderly_comfort_percent?: number;
+  elderly_warmth_requested?: number;
+  elderly_warmth_met?: number;
   utilization_percent?: number;
   stability_percent: number;
   moved_existing_count: number;

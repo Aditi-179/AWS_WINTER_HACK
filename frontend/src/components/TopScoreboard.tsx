@@ -1,6 +1,7 @@
 import type { Plan } from "@/lib/events";
 import { capacity, units, chairs, spaces, seatingSetup } from "@/lib/roster";
 import { computeEventMetrics } from "@/lib/eventStore";
+import { ShieldCheck, Timer } from "lucide-react";
 export function TopScoreboard({
   plan,
   proposed,
@@ -42,6 +43,19 @@ export function TopScoreboard({
         <span><b>{guests.length}</b> guests</span>
         <span><b>{units(guests)}/{capacity(tables)}</b> seat units</span>
         <span><b>{chairs(guests)}/{spaces(tables)}</b> wheelchair spaces</span>
+        {metrics.elderly_warmth_requested != null && metrics.elderly_warmth_requested > 0 && (
+          <span><b>{metrics.elderly_warmth_met}/{metrics.elderly_warmth_requested}</b> warmth requests met for older guests</span>
+        )}
+      </div>
+      <div className="verification-strip" aria-label="Seating checks" role="group">
+        {plan.verification && <strong><ShieldCheck size={16} aria-hidden /> Rules verified</strong>}
+        <span>{metrics.uncle_conflicts} conflicts</span>
+        <span>{metrics.wheelchair_violations} access violations</span>
+        <span className={metrics.elderly_in_draught ? "comfort-warning" : undefined}>
+          {metrics.elderly_in_draught} older guests in draughts
+        </span>
+        <span>{metrics.moved_existing_count} existing guests moved</span>
+        {plan.verification && <span><Timer size={15} aria-hidden /> Solver {plan.verification.solveMs} ms · Round trip {plan.verification.requestMs} ms</span>}
       </div>
       <details className="report">
         <summary>Plan details & changes</summary>
@@ -55,7 +69,8 @@ export function TopScoreboard({
           {guests.length > 0 && metrics.family_cohesion_percent != null && (
             <p>
               {metrics.family_cohesion_percent}% family seating score ·{" "}
-              {metrics.elderly_comfort_percent}% elderly comfort ·{" "}
+              {metrics.elderly_comfort_percent}% {metrics.elderly_warmth_requested == null
+                ? "of older guests away from draughts" : "older guest comfort"} ·{" "}
               {metrics.utilization_percent}% capacity used
             </p>
           )}
@@ -64,6 +79,10 @@ export function TopScoreboard({
               The family score accounts for groups too large for one table.
               Satisfaction also considers relationships, warmth and comfort.
               Stability shows how many returning guests kept their table.
+              {metrics.elderly_warmth_requested != null && (
+                <> Older guest comfort counts guests away from draughts whose warmth requests are met.
+                The solver prioritizes draught protection, then warmth requests from older guests and wheelchair users.</>
+              )}
             </small>
           )}
           <p>
@@ -72,6 +91,8 @@ export function TopScoreboard({
             {metrics.elderly_in_draught} older guests near a draught
           </p>
           <h3>Hall setup</h3>
+          {plan.scenario && <p>{plan.scenario}</p>}
+          {plan.verification && <p>The solver verified assignments, table capacity, wheelchair access and limits, pins, required companions and guest separation. Warmth and draughts are comfort preferences.</p>}
           <p>
             {setup.wheelchairs} wheelchair spaces in use · {setup.standard} regular chairs
             {" "}({setup.vacant} vacant).

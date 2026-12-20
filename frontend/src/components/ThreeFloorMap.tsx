@@ -1239,7 +1239,7 @@ function RoundTable({
           ref={clothMaterial}
           color={
             thermal
-              ? t.draught_risk > 0.45
+              ? t.draught_risk > 0.35
                 ? C.thermalCool
                 : t.warmth_score >= 7.5
                   ? C.thermalWarm
@@ -1253,7 +1253,8 @@ function RoundTable({
       </mesh>
       <mesh position={[0, 0.82, 0]}>
         <cylinderGeometry args={[R + 0.025, R + 0.025, 0.025, 24]} />
-        <meshStandardMaterial color={C.linenHighlight} roughness={0.72} />
+        <meshStandardMaterial color={thermal && t.draught_risk > 0.35 ? C.thermalCool
+          : thermal && t.warmth_score >= 7.5 ? C.thermalWarm : C.linenHighlight} roughness={0.72} />
       </mesh>
       <Centerpiece />
       {(selected || hovered || changed) && (

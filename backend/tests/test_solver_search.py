@@ -25,6 +25,51 @@ def table(i, x, units=3, wheels=0, warmth=0):
                  warmth_score=warmth)
 
 
+def test_late_grandmother_gets_warm_seat_before_minimizing_moves():
+    tables = [table(0, 0, 2, warmth=10), table(1, 300, 2, warmth=1)]
+    tables[1].draught_risk = 0.8
+    guests = [guest("flex", current_table_id="0", is_flexible=True),
+              guest("fixed", current_table_id="0"),
+              guest("Gran", is_elderly=True, prefers_warmth=True)]
+    plan = solver.solve(SolveRequest(tables=tables, guests=guests, mode="repair"))
+    assert plan.verified and plan.metrics.moved_existing_count == 1
+    assert [g.current_table_id for g in plan.updated_guests] == ["1", "0", "0"]
+    assert plan.metrics.elderly_comfort_percent == 100
+
+
+def test_draught_beats_warmth_and_pins_beat_both():
+    tables = [table(0, 0, warmth=10), table(1, 300, warmth=1)]
+    tables[0].draught_risk = 0.8
+    guests = [guest("Gran", is_elderly=True, prefers_warmth=True),
+              guest("Pinned", is_pinned=True, current_table_id="0", is_elderly=True)]
+    plan = solver.solve(SolveRequest(tables=tables, guests=guests))
+    assert [g.current_table_id for g in plan.updated_guests] == ["1", "0"]
+    assert plan.metrics.elderly_warmth_met == 0 and plan.metrics.elderly_warmth_requested == 1
+    assert plan.metrics.elderly_in_draught == 1 and plan.metrics.elderly_comfort_percent == 0
+
+
+def test_large_neighborhood_repair_keeps_required_group_and_external_conflict():
+    tables = [table(i, i * 300, 10, warmth=10 if i == 0 else 1) for i in range(10)]
+    guests = [guest(str(i), current_table_id=str(i // 10)) for i in range(100)]
+    guests[-1].is_elderly = guests[-1].prefers_warmth = True
+    guests[-1].relationships = {"caregiver": ["98"]}
+    guests[0].avoid_guest_ids = ["99"]
+    guests[10].is_pinned = True
+    result = solver.solve(SolveRequest(tables=tables, guests=guests, mode="repair"))
+    assert result.verified and result.metrics.elderly_warmth_met == 1
+    assert result.updated_guests[-2].current_table_id == "0"
+    assert result.updated_guests[0].current_table_id != "0"
+    assert result.updated_guests[10].current_table_id == "1"
+
+
+def test_joint_conflict_explains_triangle_without_relaxing_separation():
+    guests = [guest("A", avoid_guest_ids=["B", "C"]),
+              guest("B", avoid_guest_ids=["C"]), guest("C")]
+    result = solver.solve(SolveRequest(tables=[table(0, 0), table(1, 300)], guests=guests))
+    assert result.status == "INFEASIBLE" and not result.infeasible_details.options
+    assert result.explanation.count("250 units of separation") == 3
+
+
 def test_unused_wheelchair_positions_can_be_filled_and_restored():
     tables = [table(i, i * 300, units=10, wheels=1) for i in range(5)]
     guests = [guest(str(i), needs_wheelchair=i < 2) for i in range(48)]
@@ -104,12 +149,16 @@ def test_small_hall_against_exhaustive_oracle(mode, distance, units):
         if mode == "repair":
             value += 600 * ((a == 0) + (e == 2)) + 180 * (b == 1)
         moves = (a != 0) + (b != 1) + (e != 2) if mode == "repair" else 0
-        scores.append((-moves, value))
+        draughts = sum(tables[i].draught_risk > 0.35 for i in (a, d))
+        cold = sum(tables[i].warmth_score < 7.5 for i in (a, d))
+        scores.append((-draughts, -cold, -moves, value))
     result = solver.solve(SolveRequest(tables=tables, guests=guests, mode=mode))
     assert result.verified == bool(scores)
     if scores:
         moves = result.metrics.moved_existing_count if mode == "repair" else 0
-        assert (-moves, result.metrics.happiness_score) == max(scores)
+        metrics = result.metrics
+        assert (-metrics.elderly_in_draught, metrics.elderly_warmth_met - 2,
+                -moves, metrics.happiness_score) == max(scores)
     core = solver._recover(guests, tables, mode, perf_counter() + 2)
     assert (core is not None) == bool(scores)
 
