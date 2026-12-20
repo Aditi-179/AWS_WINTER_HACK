@@ -1,5 +1,5 @@
 import { useState, useRef, useEffect } from "react";
-import { ArrowLeft, MessagesSquare, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle, Download } from "lucide-react";
+import { ArrowLeft, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle, Download } from "lucide-react";
 import { approve, loadEvent, type Plan } from "@/lib/events";
 import { downloadPlanExport } from "@/lib/planExport";
 import {
@@ -7,7 +7,7 @@ import {
   solveSeatingPlan,
   applyOverrideOptionsToTables,
 } from "@/lib/eventStore";
-import { check, setupChanges, capacity, units } from "@/lib/roster";
+import { check, setupChanges } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
@@ -15,20 +15,18 @@ import type {
 } from "@/types/seating";
 import { DraftEditor, type Draft } from "./DraftEditor";
 import { ManualFallbackModal } from "./ManualFallbackModal";
-import { CopilotSidebar } from "./CopilotSidebar";
 import { FloorMap } from "./FloorMap";
 import { TopScoreboard } from "./TopScoreboard";
 import { Simulation, type Scenario } from "./Simulation";
 import { exposure } from "@/lib/climate";
 
 type Change = {
-  raw: string | null;
   delta: StructuredDelta | null;
   options?: OverrideOptions;
   arrivalId?: string;
   scenario?: Scenario;
 };
-const empty: Change = { raw: null, delta: null };
+const empty: Change = { delta: null };
 export function Workspace({
   initial,
   back,
@@ -38,12 +36,11 @@ export function Workspace({
 }) {
   const [{ event, history }, setData] = useState(initial);
   const latest = history[0] as Plan | undefined;
-  const [lab, setLab] = useState(false);
+  const [lab, setLab] = useState(new URLSearchParams(location.search).get('view') === 'simulation');
   const [draft, setDraft] = useState<Draft>(),
-    [view, setView] = useState<Plan>(),
+    [view, setView] = useState<Plan | undefined>(() => history.find(p => String(p.version) === new URLSearchParams(location.search).get('plan'))),
     [simulation, setSimulation] = useState<Plan>();
   const [manual, setManual] = useState(false),
-    [chat, setChat] = useState(false),
     [compare, setCompare] = useState(false);
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
@@ -98,7 +95,22 @@ export function Workspace({
     },
     [],
   );
-  function update(next?: Draft) {
+  function route(plan?: Plan, scenario = false) {
+    const url = new URL(location.href);
+    url.searchParams.delete("plan");
+    url.searchParams.delete("view");
+    if (plan) url.searchParams.set("plan", String(plan.version));
+    if (scenario) url.searchParams.set("view", "simulation");
+    if (url.href !== location.href) window.history.pushState(null, "", url);
+  }
+  function openPlan(plan?: Plan) {
+    route(plan);
+    setNotice("");
+    setExportError("");
+    setView(plan);
+  }
+  function update(next?: Draft, scenario = false) {
+    route(undefined, scenario);
     setLab(false);
     revision.current++;
     setDraft(next);
@@ -153,25 +165,8 @@ export function Workspace({
       ? { ...copy(latest), tables: scenario.tables, venue: scenario.venue }
       : draft ?? (latest && copy(latest));
     if (!d) return;
-    if (change.raw) {
-      const query = change.raw.match(/^(?:is )?table\s*(\d+)\s+(?:is )?(?:full|free|available)[?.!]?$/i);
-      const seats = /^(?:how many|kitne|kitni)\b.*\b(?:seats?|chairs?|places?)\b/i.test(change.raw);
-      if (seats || query) {
-        const tableId = query?.[1] ?? change.raw.match(/\b(?:table\s*|T)(\d+)\b/i)?.[1];
-        const tid = tableId ? "T" + tableId : null;
-        const tables = d.tables.filter(t => !tid || t.table_id === tid);
-        const guests = d.guests.filter(g => !tid || g.current_table_id === tid);
-        const remaining = capacity(tables) - units(guests);
-        setNotice(tables.length
-          ? (tid ?? "Hall") + " · " + Math.abs(remaining) + (remaining < 0 ? " units short" : " regular seat units free")
-          : "Unknown table " + tid);
-        setChat(false);
-        return;
-      }
-    }
-    setChat(false);
     setManual(false);
-    update(d);
+    update(d, !!scenario);
     setLab(!!scenario);
     const id = revision.current;
     setLast(change);
@@ -198,8 +193,7 @@ export function Workspace({
         // Pins in a new roster are constraints, not a previously seated hall.
         mode: d.guests.some(g => g.current_table_id && (!g.is_pinned || d.source != null))
           ? "repair" : "initial",
-        raw_message: change.raw,
-        structured_delta: change.delta ?? (change.raw ? null : {}),
+        structured_delta: change.delta ?? {},
         override_options: change.options ?? {},
         allow_chair_swaps: true,
         arrival_id: change.arrivalId,
@@ -229,7 +223,7 @@ export function Workspace({
         !res.verified ||
         !res.metrics ||
         res.metrics.total_guests !== res.updated_guests.length ||
-        (!res.updated_guests.length && !change.delta?.remove_guest_ids && !change.raw) ||
+        (!res.updated_guests.length && !change.delta?.remove_guest_ids) ||
         res.updated_guests.some((g) => !g.current_table_id) ||
         (res.updated_guests.length > 0 && check(res.updated_guests, tables).errors.length)
       )
@@ -335,18 +329,22 @@ export function Workspace({
   }
   const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
   const previous = history.find((p) => p.version === draft?.source);
-  const simulationTab = lab || !!simulation;
-  const editHint = busy ? "Please wait for the current operation to finish."
-    : simulation ? "Approve or edit this proposal before changing guests."
-    : view && view !== latest ? "Customize this saved version before changing guests."
-    : lab ? "Open Overview to change guests outside the scenario."
-    : !latest && !draft ? "Set up seating first." : undefined;
+  const simulationTab = lab || !!simulation?.scenario;
   function openDashboard(openLab: boolean) {
     if (!view && !simulation && !draft && lab === openLab) return;
     if ((draft || simulation) && !confirm("Leave this view and discard your unsaved work?")) return;
-    update();
+    update(undefined, openLab);
     setLab(openLab);
   }
+  function openFamilyEditor() {
+    if (simulation) {
+      if (!confirm("Edit this proposal as a draft? Generate a new preview after making changes.")) return;
+      update(proposalDraft());
+    } else if (view && view !== latest) update(copy(view));
+    else if (lab) update();
+    setManual(true);
+  }
+  const [expanded, setExpanded] = useState(false);
   const impact = simulation?.scenario && latest && !compare
     ? {
         before: exposure(latest.guests, simulation.tables),
@@ -376,10 +374,7 @@ export function Workspace({
             <button disabled={!!busy} aria-pressed={simulationTab}
               onClick={() => openDashboard(true)}>Simulation</button>
           </nav>
-              <button disabled={!!editHint} title={editHint} onClick={() => setChat(true)}>
-                <MessagesSquare size={16} aria-hidden /> Planner Copilot
-              </button>
-              <button disabled={!!editHint} title={editHint} onClick={() => setManual(true)}>
+              <button disabled={!!busy || (!draft && !latest)} onClick={openFamilyEditor}>
                 <Users size={16} aria-hidden /> Families & relationships
               </button>
       </header>
@@ -395,10 +390,11 @@ export function Workspace({
       )}
       {map ? (
         <>
-          <div className="bar plan-bar">
+          <div className={"bar plan-bar" + (expanded ? " expanded" : "")}>
+            <button className="mobile-actions" aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>Plan actions</button>
             {simulation ? (
               <>
-                <strong className="badge">Simulation · Unsaved</strong>
+                <strong className="badge">{simulation.scenario ? "Simulation" : "Proposed plan"} · Unsaved</strong>
                 {latest && (
                   <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
                     {compare ? "Show proposed" : "Show approved"}
@@ -418,7 +414,7 @@ export function Workspace({
                   Deny / Discard
                 </button>
                 <button
-                  className="primary"
+                  className="primary approve-action"
                   disabled={compare}
                   onClick={() => confirmation.current?.showModal()}
                 >
@@ -427,7 +423,7 @@ export function Workspace({
               </>
             ) : (
               <>
-                <button onClick={() => setView(undefined)}>
+                <button onClick={() => openPlan(undefined)}>
                   Event overview
                 </button>
                 <button onClick={() => update(copy(map))}>
@@ -517,7 +513,7 @@ export function Workspace({
           {lab ? latest ? (
             <Simulation plan={latest} busy={!!busy}
               clearError={() => { setError(""); setFailed(undefined); }}
-              run={scenario => solve({ scenario, delta: scenario.delta, raw: null })} />
+              run={scenario => solve({ scenario, delta: scenario.delta })} />
           ) : (
             <section>
               <h2>Start with an approved plan</h2>
@@ -552,7 +548,7 @@ export function Workspace({
                       {event.guests} guests · {event.tables} tables
                     </p>
                     {latest.importName && <p className="roster-source">Imported · {latest.importName}</p>}
-                    <button className="primary" onClick={() => setView(latest)}>
+                    <button className="primary" onClick={() => openPlan(latest)}>
                       View Approved Plan
                     </button>
                     <details>
@@ -569,7 +565,7 @@ export function Workspace({
                               ? "New layout"
                               : "From v" + p.source}
                           </span>
-                          <button onClick={() => setView(p)}>
+                          <button onClick={() => openPlan(p)}>
                             View v{p.version}
                           </button>
                           <button onClick={() => update(copy(p))}>
@@ -695,21 +691,8 @@ export function Workspace({
             isOpen
             isLoading={!!busy}
             onClose={() => setManual(false)}
-            onSubmitDelta={(delta) => solve({ raw: null, delta })}
+            onSubmitDelta={(delta) => solve({ delta })}
           />
-        </Overlay>
-      )}
-      {chat && (
-        <Overlay label="Planner copilot" close={() => setChat(false)}>
-          <div className="copilot-panel ml-auto h-full max-w-lg overflow-auto p-4">
-            <button onClick={() => setChat(false)}>Close copilot</button>
-            <CopilotSidebar
-              activityStage="idle"
-              isLoading={false}
-              errorMessage={null}
-              onSubmitPrompt={(raw) => solve({ raw, delta: null })}
-            />
-          </div>
         </Overlay>
       )}
       {swap && (
@@ -781,7 +764,7 @@ export function Workspace({
           </>
         )}
         <button disabled={!!busy} onClick={() => confirmation.current?.close()}>
-          Back to Simulation
+          Back to preview
         </button>{" "}
         <button disabled={!!busy} className="primary" onClick={handleSave}>
           {saveError ? "Retry Save" : "Confirm & Save"}

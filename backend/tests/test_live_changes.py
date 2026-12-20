@@ -10,7 +10,6 @@ from fastapi import HTTPException
 
 from explainer_lambda.handler import lambda_handler as explain
 from local_dev_server import solve_seating
-from parser_lambda.handler import parse_hinglish_regex
 from solver_lambda.data_generator import generate_custom_guests, generate_custom_tables, generate_tables
 from solver_lambda.handler import lambda_handler
 from solver_lambda.models import Guest, SolveRequest, Table
@@ -91,18 +90,18 @@ def test_only_sufficient_alternatives_are_offered():
 
 def test_cancel_edit_and_retry_identity():
     roster = [guest("A", "T1", avoid_guest_ids=["B"]), guest("B", "T2")]
-    req = SolveRequest(mode="repair", guests=roster, tables=hall(), raw_message="B cancelled")
+    req = SolveRequest(mode="repair", guests=roster, tables=hall(), structured_delta={"remove_guest_ids": ["B"]})
     remaining = solve_seating(req)
     assert remaining.verified and not remaining.updated_guests[0].avoid_guest_ids
     assert roster[0].avoid_guest_ids == ["B"]
     req.current_guests = remaining.updated_guests
-    req.raw_message = "A needs a wheelchair"
+    req.structured_delta = {"update_guests": [{"guest_id": "A", "needs_wheelchair": True}]}
     revised = solve_seating(req)
     assert revised.verified and revised.updated_guests[0].seat_units == 2
-    req.raw_message = "remove A"
+    req.structured_delta = {"remove_guest_ids": ["A"]}
     empty = solve_seating(req)
     assert empty.verified and not empty.updated_guests
-    req.raw_message = "Rao family coming, 3 guests"
+    req.structured_delta = {"add_families": [{"family_name": "Rao", "num_guests": 3}]}
     req.current_guests = solve_seating(req).updated_guests
     with pytest.raises(HTTPException, match="already"):
         solve_seating(req)
@@ -123,17 +122,6 @@ def test_invalid_edits_rejected(delta):
                            retired_guest_ids=["G009"]))
 
 
-def test_language_disambiguation():
-    for text in ("3 guests cancelled", "Table 12 is full", "How many guests?"):
-        with pytest.raises(ValueError):
-            parse_hinglish_regex(text)
-    with pytest.raises(ValueError, match="Which Rahul"):
-        parse_hinglish_regex("Rahul cancelled", [
-            {"name": "Rahul", "guest_id": "A"}, {"name": "Rahul", "guest_id": "B"}
-        ])
-    assert parse_hinglish_regex("4 people, no wheelchairs needed")["add_families"][0]["wheelchair_count"] == 0
-
-
 def test_arriving_family_can_request_separation_from_existing_guest():
     uncle = guest("G001", "T1", is_pinned=True)
     uncle.name = "Sharma Uncle"
@@ -142,7 +130,7 @@ def test_arriving_family_can_request_separation_from_existing_guest():
     tables[1].max_wheelchairs = 2
     req = SolveRequest(
         mode="repair", guests=[uncle], tables=tables,
-        raw_message="Verma family ke 8 log aa rahe hain, 2 wheelchair pe hain, aur Sharma Uncle se door bithana hai",
+        structured_delta={"add_families": [{"family_name": "Verma", "num_guests": 8, "wheelchair_count": 2, "avoid_guest_ids": ["G001"]}]},
     )
     result = solve_seating(req)
     assert result.verified and len(result.updated_guests) == 9
@@ -215,7 +203,7 @@ def test_large_initial_workflow_offloads_payloads(monkeypatch):
 
     def execute(**kwargs):
         request = json.loads(kwargs["input"])
-        assert "snapshot" in request and "structured_delta" in request
+        assert "snapshot" in request
         solved = lambda_handler({"workflow_request": request})
         final = explain(solved)
         for state in [request, solved, final]:

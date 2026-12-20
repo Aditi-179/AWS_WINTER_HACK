@@ -6,6 +6,7 @@ import { Workspace } from "@/components/Workspace";
 import Link from "next/link";
 
 export default function Events() {
+  const [routeKey, setRouteKey] = useState(0);
   const [events, setEvents] = useState<Wedding[]>(),
     [selected, setSelected] = useState<Awaited<ReturnType<typeof loadEvent>>>();
   const [error, setError] = useState(""),
@@ -21,14 +22,35 @@ export default function Events() {
     }
   }
   useEffect(() => {
-    const timer = setTimeout(refresh, 0);
-    return () => clearTimeout(timer);
+    let active = true;
+    let sequence = 0;
+    async function restore() {
+      const current = ++sequence;
+      const id = new URLSearchParams(location.search).get("event");
+      try {
+        const data = id ? await loadEvent(id) : undefined;
+        if (!active || current !== sequence) return;
+        setSelected(data);
+        setRouteKey(k => k + 1);
+        if (!data) await refresh();
+      } catch {
+        if (!active || current !== sequence) return;
+        setSelected(undefined);
+        await refresh();
+        setError("This saved event is unavailable in this browser.");
+      }
+    }
+    void restore();
+    window.addEventListener("popstate", restore);
+    return () => { active = false; window.removeEventListener("popstate", restore); };
   }, []);
   async function open(id: string) {
     setBusy(true);
     setError("");
     try {
-      setSelected(await loadEvent(id));
+      const data = await loadEvent(id);
+      window.history.pushState(null, '', '/events?event=' + encodeURIComponent(id));
+      setSelected(data);
     } catch (e) {
       setError(String(e));
     } finally {
@@ -38,9 +60,10 @@ export default function Events() {
   if (selected)
     return (
       <Workspace
-        key={selected.event.id}
+        key={selected.event.id + ':' + routeKey}
         initial={selected}
         back={() => {
+          window.history.pushState(null, '', '/events');
           setSelected(undefined);
           setEvents(undefined);
           setSearch("");
@@ -163,6 +186,7 @@ export default function Events() {
                   date: get("date"),
                   venue: get("venue"),
                 });
+                window.history.pushState(null, '', '/events?event=' + encodeURIComponent(event.id));
                 setSelected({ event, history: [] });
                 setError("");
               } catch (e) {

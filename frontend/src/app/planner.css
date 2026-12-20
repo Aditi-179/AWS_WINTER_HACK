@@ -525,10 +525,6 @@ dialog input {
 .assignment-list b {display:flex;align-items:center;gap:6px;margin-top:6px;color:var(--wine)}
 .assignment-list:empty::before {content:"No matching guests";display:block;padding:12px 0;color:var(--muted)}
 
-.copilot-panel { background: var(--surface); border-left: 2px solid var(--gold) }
-.copilot-panel aside { height: auto; margin-top: 8px; border-radius: 8px }
-.copilot-panel input { font-size: 14px }
-.copilot-panel summary { padding: 12px 0 }
 @media (max-width: 1000px) {
   .viewing-plan .plan-bar { gap: 5px 8px }
   .plan-bar .report { margin-left: 0 }
@@ -575,16 +571,12 @@ dialog input {
 .desk .approved-plan .plan-thumbnail {float:right;width:min(32%,245px);padding:12px;color:var(--wine);background:var(--paper);border:1px solid var(--line);border-radius:4px;margin:0 0 18px 24px}
 .approved-plan details {clear:both}
 .desk .approved-plan h2 {margin-top:12px}
-.app-shell dialog:not(.overlay),.family-sheet,.copilot-panel {border-top:5px solid var(--wine)}
+.app-shell dialog:not(.overlay),.family-sheet{border-top:5px solid var(--wine)}
 .app-shell dialog:not(.overlay) button {margin-top:14px}
-.app-shell dialog.overlay .family-sheet h2,.app-shell dialog.overlay .copilot-panel h2 {font-size:clamp(26px,3vw,35px)}
+.app-shell dialog.overlay .family-sheet h2{font-size:clamp(26px,3vw,35px)}
 .app-shell .family-sheet > div:first-child {border-color:var(--gold);padding-bottom:18px}
 .family-sheet > label {padding-block:6px}
 .family-sheet > label select {font-weight:600;background:var(--paper)}
-.copilot-panel > button {border-color:transparent}
-.copilot-panel aside > div:first-child {padding-block:16px}
-.copilot-panel aside form label {font-size:13px;letter-spacing:.04em}
-.copilot-panel aside details button {text-align:left;background:var(--paper)}
 .app-shell .loading {border-bottom:1px solid var(--gold)}
 .app-shell .flash {font-weight:600}
 .desk #feasibility a {display:inline-block;margin-left:6px;font-weight:600}
@@ -657,14 +649,9 @@ dialog input {
 .app-shell .family-sheet label {font-size:14px}
 .family-sheet form {padding-top:12px;border-top:1px solid var(--line)}
 .family-sheet label:has(input[type=checkbox]) {display:flex;align-items:center}
-.family-sheet :is(select,input),.copilot-panel input {border:1px solid var(--rule);border-radius:6px;background:var(--surface);font-size:16px}
-.family-sheet p,.copilot-panel aside p {font-size:14px;line-height:1.6}
-.family-sheet :is(button,select),.copilot-panel button {border-radius:6px}
-.copilot-panel > button {margin-left:auto;display:flex;color:var(--wine)}
-.copilot-panel aside {padding:8px}
-.copilot-panel form {padding:16px 0;border-block:1px solid var(--gold)}
-.copilot-panel summary {color:var(--wine);font-weight:600}
-.copilot-panel button[type=submit] {min-width:44px}
+.family-sheet :is(select,input){border:1px solid var(--rule);border-radius:6px;background:var(--surface);font-size:16px}
+.family-sheet p{font-size:14px;line-height:1.6}
+.family-sheet :is(button,select){border-radius:6px}
 .app-shell dialog:not(.overlay) {padding:clamp(20px,3vw,34px)}
 .app-shell dialog:not(.overlay) h2 {color:var(--wine);font-size:36px}
 
@@ -774,4 +761,15 @@ dialog input {
   .desk .scenario-controls {border-right:0;border-bottom:1px solid var(--line)}
   .scenario-grid .plan-map {min-height:560px}
   .verification-strip,.scenario-result {font-size:12px;gap:4px 10px}
+}
+
+.app-shell .plan-bar .mobile-actions {display:none}
+@media (max-width:639px) {
+  .viewing-plan header.bar {display:flex;flex-wrap:nowrap;overflow-x:auto;gap:6px;padding:6px 10px;min-height:46px}
+  .viewing-plan header.bar > * {flex:none}
+  .viewing-plan header.bar > span {width:auto}
+  .viewing-plan .plan-bar .mobile-actions {display:inline-flex}
+  .viewing-plan .plan-bar:not(.expanded) > :is(button,strong,.roster-source,.scenario-result,.plan-summary) {display:none}
+  .viewing-plan .plan-bar:not(.expanded) > :is(.mobile-actions,.approve-action) {display:inline-flex}
+  .viewing-plan .plan-bar {align-items:center}
 }

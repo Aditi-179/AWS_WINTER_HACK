@@ -12,6 +12,8 @@ export function TopScoreboard({
   const { tables, guests, moves, removed } = plan;
   const setup = seatingSetup(tables, guests);
   const metrics = plan.metrics ?? computeEventMetrics(tables, guests);
+  const counts = new Map<string, number>();
+  for (const g of guests) if (g.current_table_id) counts.set(g.current_table_id, (counts.get(g.current_table_id) ?? 0) + 1);
   const misses = new Set<string>();
   const byId = new Map(guests.map((g) => [g.guest_id, g]));
   for (const g of guests) {
@@ -47,16 +49,6 @@ export function TopScoreboard({
           <span><b>{metrics.elderly_warmth_met}/{metrics.elderly_warmth_requested}</b> warmth requests met for older guests</span>
         )}
       </div>
-      <div className="verification-strip" aria-label="Seating checks" role="group">
-        {plan.verification && <strong><ShieldCheck size={16} aria-hidden /> Rules verified</strong>}
-        <span>{metrics.uncle_conflicts} conflicts</span>
-        <span>{metrics.wheelchair_violations} access violations</span>
-        <span className={metrics.elderly_in_draught ? "comfort-warning" : undefined}>
-          {metrics.elderly_in_draught} older guests in draughts
-        </span>
-        <span>{metrics.moved_existing_count} existing guests moved</span>
-        {plan.verification && <span><Timer size={15} aria-hidden /> Solver {plan.verification.solveMs} ms · Round trip {plan.verification.requestMs} ms</span>}
-      </div>
       <details className="report">
         <summary>Plan details & changes</summary>
         <section aria-label="Seating summary">
@@ -90,6 +82,20 @@ export function TopScoreboard({
             {metrics.wheelchair_violations} access violations ·{" "}
             {metrics.elderly_in_draught} older guests near a draught
           </p>
+      <div className="verification-strip" aria-label="Seating checks" role="group">
+        {plan.verification && <strong><ShieldCheck size={16} aria-hidden /> Rules verified</strong>}
+        <span>{metrics.uncle_conflicts} conflicts</span>
+        <span>{metrics.wheelchair_violations} access violations</span>
+        <span className={metrics.elderly_in_draught ? "comfort-warning" : undefined}>
+          {metrics.elderly_in_draught} older guests in draughts
+        </span>
+        <span>{metrics.moved_existing_count} existing guests moved</span>
+        {plan.verification && <span><Timer size={15} aria-hidden /> Solver {plan.verification.solveMs} ms · Round trip {plan.verification.requestMs} ms</span>}
+      </div>
+          <details><summary>Guests per table ({counts.size} of {tables.length} tables occupied)</summary>
+            <p>New plans favor even headcounts after accessibility and priority comfort needs. Repairs also consider existing assignments.</p>
+            <ul>{tables.map(t => <li key={t.table_id}>{t.label} ? {counts.get(t.table_id) ?? 0} guests</li>)}</ul>
+          </details>
           <h3>Hall setup</h3>
           {plan.scenario && <p>{plan.scenario}</p>}
           {plan.verification && <p>The solver verified assignments, table capacity, wheelchair access and limits, pins, required companions and guest separation. Warmth and draughts are comfort preferences.</p>}

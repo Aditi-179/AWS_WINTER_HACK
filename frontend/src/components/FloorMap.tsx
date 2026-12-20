@@ -120,6 +120,18 @@ export function FloorMap({
   }, [zoom, viewMode]);
   const reduceMotion = useReducedMotion();
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const fullscreenButton = React.useRef<HTMLButtonElement>(null);
+  React.useEffect(() => {
+    if (!isFullscreen) return;
+    const exit = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsFullscreen(false);
+        fullscreenButton.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", exit);
+    return () => window.removeEventListener("keydown", exit);
+  }, [isFullscreen]);
   const [thermalView, setThermalView] = useState(climatePreview);
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
@@ -329,6 +341,7 @@ export function FloorMap({
           {viewMode === "3d" && (
             <button
               type="button"
+              ref={fullscreenButton}
               onClick={() => setIsFullscreen((v) => !v)}
               className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 isFullscreen

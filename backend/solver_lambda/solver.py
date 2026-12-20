@@ -486,6 +486,7 @@ def _greedy_assignment(
     guests: list[Guest], tables: list[Table], mode: str,
     fixed: Optional[dict[int, int]] = None,
     compact: bool = False,
+    balanced: bool = False,
 ) -> Optional[dict[int, int]]:
     """Build a legal incumbent or return None if greedy placement gets stuck."""
     table_index = {t.table_id: ti for ti, t in enumerate(tables)}
@@ -496,6 +497,7 @@ def _greedy_assignment(
         ]
         for a in tables
     ]
+    headcounts = [0] * len(tables)
     units_left = [t.max_slot_units for t in tables]
     table_count = len(tables)
     wheelchair_left = [
@@ -528,6 +530,7 @@ def _greedy_assignment(
     def place(gi: int, ti: int) -> None:
         guest = guests[gi]
         assignment[gi] = ti
+        headcounts[ti] += 1
         units_left[ti] -= guest.seat_units
         if guest.needs_wheelchair:
             wheelchair_left[ti] -= 1
@@ -684,6 +687,7 @@ def _greedy_assignment(
             score, ti = max(
                 whole_candidates,
                 key=lambda item: (
+                    -headcounts[item[1]] if balanced else 0,
                     -units_left[item[1]] if compact else 0,
                     item[0], -units_left[item[1]], -item[1],
                 ),
@@ -709,7 +713,7 @@ def _greedy_assignment(
                 score = (scores[gi][ti] if scores is not None else _soft_score(guest, table, mode))
                 score += FAMILY_COHESION_BONUS * bool(family_together) + bonus(gi, ti)
                 distance = min((distances[ti][t] for t in occupied), default=0)
-                candidates.append((score, -distance, -units_left[ti], -ti))
+                candidates.append((-headcounts[ti] if balanced else 0, score, -distance, -units_left[ti], -ti))
             if not candidates:
                 return None
             ti = -max(candidates)[-1]
@@ -1682,11 +1686,21 @@ def _search(guests: list[Guest], tables: list[Table], request: SolveRequest,
         if packed is not None and packed != hint:
             candidates.extend([packed, _match_tables(guests, tables, packed)])
 
+    if mode == "initial" and time.perf_counter() < deadline:
+        even = _greedy_assignment(guests, tables, mode, balanced=True)
+        if even is not None:
+            candidates.append(even)
+            candidates.append(_match_tables(guests, tables, even))
+
+    families = _families(guests)
     def rank(plan):
         moves = movements(plan) if protect_seats else 0
+        # Prefer even headcounts among plans that keep families equally intact.
+        splits = sum(len({plan[i] for i in group}) - 1 for group in families.values()) if mode == "initial" else 0
+        crowding = sum(n * n for n in Counter(plan.values()).values()) if mode == "initial" else 0
         return (-sum(_draught(g, tables[plan[i]]) for i, g in enumerate(guests)),
                 -sum(_cold(g, tables[plan[i]]) for i, g in enumerate(guests)),
-                -moves, _score_assignment(guests, tables, plan, mode), -_spread(guests, tables, plan))
+                -moves, -splits, _score_assignment(guests, tables, plan, mode) - 25 * crowding, -_spread(guests, tables, plan))
 
     def refine(plan):
         if small or time.perf_counter() >= deadline:

@@ -29,7 +29,7 @@ Baithak turns a hall layout and a guest list into a seating plan. It keeps requi
 - **Import guests.** Preview additions, updates and removals before merging or replacing a CSV roster. Reuse a saved list or add a family manually.
 - **Set up the hall.** Adjust capacities, wheelchair spaces and venue limits by table. Assign guests, pin seats and review proposed chair swaps in either direction.
 - **Explore the plan.** Inspect guests, warmth and draught risk at a table. Toggle thermal and conflict layers, zoom the overhead map or take a 3D aisle tour.
-- **Handle late changes.** Use **Families & relationships** or the English/Hinglish **Planner Copilot**. Compare the proposed plan with the latest approval and review moves, unmet preferences and scores.
+- **Handle late changes.** Use **Families & relationships**. Compare the proposed plan with the latest approval and review moves, unmet preferences and scores.
 
 ## Run locally
 
@@ -128,9 +128,7 @@ With **Average.csv** and the original 44 tables, the hall has ten wheelchair pos
 
 ### Try a late RSVP
 
-After approving the Average roster, open **Planner Copilot** and send the built-in Verma family example.
-
-> Verma family aa rahi hai, 5 log, dadi wheelchair pe hain.
+After approving the Average roster, open **Simulation**, choose **Late family**, and run the Verma example.
 
 The proposal adds five guests, including one wheelchair user. The headcount rises from **400 to 405** and demand rises from **406 to 412 seat units**. Review the chair swap and open **Plan details & changes** to see which returning guests would move.
 
@@ -196,7 +194,7 @@ See [event workflow notes](docs/EVENTS.md) and the [event store](frontend/src/li
 | Hall views | SVG overhead map, Three.js, React Three Fiber and Drei |
 | Local API | Python, FastAPI, Uvicorn and Pydantic |
 | Optimization | Google OR-Tools CP-SAT, bounded search and independent verification |
-| AWS configuration | Amplify, API Gateway HTTP API, Lambda, Express Step Functions, S3 and optional Bedrock parsing |
+| AWS configuration | Amplify, API Gateway HTTP API, Lambda, Express Step Functions, S3 |
 
 ## API and architecture
 
@@ -208,9 +206,8 @@ See [event workflow notes](docs/EVENTS.md) and the [event store](frontend/src/li
 
 By default, `GET /init` generates a solved demo with 44 tables and 400 guests. Pass `num_tables` and `num_guests` for custom counts. A fresh draft requests [an empty layout](http://127.0.0.1:8000/init?layout_only=true&num_tables=44) with `layout_only=true` and the selected table count.
 
-A solve request includes `event_id`, `mode` (`initial` or `repair`), current tables and guests. Optional fields include `raw_message`, `structured_delta`, prior assignments, permission to propose chair swaps and table overrides. See the [Python models](backend/solver_lambda/models.py) and [TypeScript contracts](frontend/src/types/seating.ts).
+A solve request includes `event_id`, `mode` (`initial` or `repair`), current tables and guests. Optional fields include `structured_delta`, prior assignments, permission to propose chair swaps and table overrides. See the [Python models](backend/solver_lambda/models.py) and [TypeScript contracts](frontend/src/types/seating.ts).
 
-- **Parsing.** Structured changes bypass text parsing. The [local API](backend/local_dev_server.py) recognizes supported English and Hinglish phrases. On AWS, the [parser Lambda](backend/parser_lambda/handler.py) can use Amazon Bedrock to refine certain family arrivals, with a deterministic fallback. The default model is `amazon.nova-lite-v1:0`.
 - **Solving.** A `FEASIBLE` result includes verified assignments, metrics and moves. An `INFEASIBLE` result explains the bottleneck and may offer wheelchair-access changes. Invalid input and search timeouts have separate error paths.
 - **Delivery.** The [AWS workflow](backend/infra/step_functions.asl.json) sends feasible results through the explainer/verifier Lambda. The [gateway](backend/workflow/python/gateway.py) returns JSON. The frontend also accepts a Step Functions execution envelope.
 
@@ -219,11 +216,11 @@ A solve request includes `event_id`, `mode` (`initial` or `repair`), current tab
 | Path | Purpose |
 | --- | --- |
 | [`frontend/src/app/`](frontend/src/app/) | Landing page at `/`, event manager at `/events`, layouts and styles |
-| [`frontend/src/components/`](frontend/src/components/) | Workspace, draft editor, imports, hall views, plan details and copilot |
+| [`frontend/src/components/`](frontend/src/components/) | Workspace, draft editor, imports, hall views, plan details and family editing |
 | [`frontend/src/lib/`](frontend/src/lib/) | IndexedDB, API client, CSV parser and local validation |
 | [`local_dev_server.py`](backend/local_dev_server.py) | Local FastAPI server in `backend/` |
 | [`backend/solver_lambda/`](backend/solver_lambda/) | Generator, models, roster changes, solver, verifier and Lambda image |
-| [Parser](backend/parser_lambda/) · [Explainer](backend/explainer_lambda/) | RSVP parsing and verified result explanations |
+| [Explainer](backend/explainer_lambda/) | Verified result explanations |
 | [Gateway](backend/workflow/python/) · [Infrastructure](backend/infra/) | Gateway, temporary snapshots and Step Functions definition |
 | [`Baithak-Demo/`](Baithak-Demo/) · [`docs/`](docs/) | Sample rosters, requirements, design notes and screenshots |
 

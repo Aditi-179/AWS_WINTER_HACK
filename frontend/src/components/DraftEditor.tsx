@@ -507,6 +507,7 @@ export function DraftEditor({
                   ? `${needed} seat units needed`
                   : `${needed} of ${total} seat units needed · ${Math.abs(total - needed)} ${needed > total ? "short" : "spare"}`}
           </small>
+          {canCheck && !ready && <small>Select Check Feasibility to enable Generate Seating.</small>}
         </div>
         <div>
           <button

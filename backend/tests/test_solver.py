@@ -114,9 +114,6 @@ def test_repair_verma_family_moves_at_most_10_guests(baseline):
         SolveRequest(
             event_id="sharma-winter-2026",
             mode="repair",
-            raw_message=(
-                "Verma family aa rahi hai, 5 log, dadi wheelchair pe hain."
-            ),
             current_tables=tables,
             current_guests=initial.updated_guests + verma,
         )
@@ -151,7 +148,6 @@ def test_infeasible_wheelchair_request_returns_actionable_tradeoffs(baseline):
         SolveRequest(
             event_id="sharma-winter-2026",
             mode="repair",
-            raw_message="6 more guests on wheelchairs just arrived.",
             current_tables=tables,
             current_guests=guests,
         )

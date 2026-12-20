@@ -31,10 +31,9 @@ def lambda_handler(event, context=None):
     # Only server-generated keys may cross the workflow boundary.
     if not isinstance(request, dict) or "snapshot" in request:
         return response(400, {"detail": "Invalid seating request."})
-    route = {} if request.get("structured_delta") is None else {"structured_delta": {}}
     result = boto3.client("stepfunctions").start_sync_execution(
         stateMachineArn=os.environ["WORKFLOW_ARN"],
-        input=json.dumps(pack(request, **route), separators=(",", ":")),
+        input=json.dumps(pack(request), separators=(",", ":")),
     )
     if result["status"] != "SUCCEEDED":
         try:

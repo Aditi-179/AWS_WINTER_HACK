@@ -108,7 +108,6 @@ export interface StructuredDelta {
 export interface SolveRequest {
   event_id: string;
   mode: "initial" | "repair";
-  raw_message: string | null;
   structured_delta: StructuredDelta | null;
   current_tables: Table[];
   current_guests: Guest[];
@@ -169,12 +168,3 @@ export interface SolveResponse {
   explanation: string;
   infeasible_details: InfeasibleDetails | null;
 }
-
-export type ActivityStage =
-  | "idle"
-  | "reading"
-  | "solving"
-  | "verifying"
-  | "ready"
-  | "infeasible"
-  | "error";

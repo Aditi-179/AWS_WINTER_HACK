@@ -66,7 +66,7 @@ def main() -> None:
     assert len(guests) == 400, f"Expected 400 guests, got {len(guests)}"
     print(f"[PASS] 1. GET /init -> 44 tables, 400 guests ({(time.perf_counter() - t0)*1000:.0f}ms)")
 
-    # 2. Verma family Hinglish late RSVP
+    # 2. Verma family late RSVP
     t0 = time.perf_counter()
     status, _, raw_verma = _request(
         "POST",
@@ -74,8 +74,7 @@ def main() -> None:
         {
             "event_id": init_data["event_id"],
             "mode": "repair",
-            "raw_message": "Verma family aa rahi hai, 5 log, dadi wheelchair pe hain.",
-            "structured_delta": None,
+            "structured_delta": {"add_families": [{"family_name": "Verma", "num_guests": 5, "wheelchair_count": 1, "elderly_count": 1}]},
             "current_tables": tables,
             "current_guests": guests,
             "override_options": {},
@@ -88,7 +87,7 @@ def main() -> None:
     assert verma_res["metrics"]["total_guests"] == 405
     assert verma_res["metrics"]["moved_existing_count"] <= 10
     print(
-        f"[PASS] 2. Verma Hinglish RSVP -> 405 guests, "
+        f"[PASS] 2. Verma RSVP -> 405 guests, "
         f"moved={verma_res['metrics']['moved_existing_count']} ({(time.perf_counter() - t0)*1000:.0f}ms)"
     )
 
@@ -99,8 +98,7 @@ def main() -> None:
         {
             "event_id": init_data["event_id"],
             "mode": "repair",
-            "raw_message": "6 more guests on wheelchairs just arrived!",
-            "structured_delta": None,
+            "structured_delta": {"add_families": [{"num_guests": 6, "wheelchair_count": 6}]},
             "current_tables": tables,
             "current_guests": guests,
             "override_options": {},
@@ -119,8 +117,7 @@ def main() -> None:
         {
             "event_id": init_data["event_id"],
             "mode": "repair",
-            "raw_message": "6 more guests on wheelchairs just arrived!",
-            "structured_delta": None,
+            "structured_delta": {"add_families": [{"num_guests": 6, "wheelchair_count": 6}]},
             "current_tables": tables,
             "current_guests": guests,
             "override_options": option_1_override,
@@ -140,7 +137,6 @@ def main() -> None:
         {
             "event_id": init_data["event_id"],
             "mode": "repair",
-            "raw_message": None,
             "structured_delta": {
                 "add_families": [
                     {

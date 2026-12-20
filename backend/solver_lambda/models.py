@@ -99,7 +99,6 @@ class SolveRequest(BaseModel):
 
     event_id: str = "sharma-winter-2026"
     mode: Literal["initial", "repair"] = "initial"
-    raw_message: Optional[str] = None
     structured_delta: Optional[dict[str, Any]] = None
     current_tables: list[Table] = Field(
         validation_alias=AliasChoices("current_tables", "tables")
@@ -113,6 +112,14 @@ class SolveRequest(BaseModel):
     arrival_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
     # The last approved seats can differ from the draft's manually edited pins.
     prior_assignments: Optional[dict[str, Optional[str]]] = None
+
+
+    @model_validator(mode="before")
+    @classmethod
+    def require_structured_changes(cls, data):
+        if isinstance(data, dict) and data.get("raw_message") and not data.get("structured_delta"):
+            raise ValueError("Send guest changes using structured_delta.")
+        return data
 
 
 class MovedGuest(BaseModel):

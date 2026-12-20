@@ -2,12 +2,6 @@ AWSTemplateFormatVersion: "2010-09-09"
 Transform: AWS::Serverless-2016-10-31
 Description: Baithak V1 — Serverless Shaadi Seating Solver (HTTP API + Express Step Functions + OR-Tools)
 
-Parameters:
-  BedrockModelId:
-    Type: String
-    Default: amazon.nova-lite-v1:0
-    Description: Amazon Bedrock model ID for Hinglish RSVP parsing
-
 Globals:
   Function:
     Environment:
@@ -38,31 +32,6 @@ Resources:
     Properties:
       ContentUri: workflow/
       CompatibleRuntimes: [python3.11]
-
-  ParserLambda:
-    Type: AWS::Serverless::Function
-    Properties:
-      FunctionName: baithak-parser-lambda
-      CodeUri: parser_lambda/
-      Layers: [!Ref SnapshotLayer]
-      Handler: handler.lambda_handler
-      Runtime: python3.11
-      MemorySize: 256
-      Timeout: 10
-      Environment:
-        Variables:
-          BEDROCK_MODEL_ID: !Ref BedrockModelId
-      Policies:
-        - S3ReadPolicy:
-            BucketName: !Ref SeatingSnapshots
-        - S3WritePolicy:
-            BucketName: !Ref SeatingSnapshots
-        - Statement:
-            - Effect: Allow
-              Action:
-                - bedrock:InvokeModel
-              Resource:
-                - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}::foundation-model/*"
 
   SolverLambda:
     Type: AWS::Serverless::Function
@@ -117,12 +86,9 @@ Resources:
       Type: EXPRESS
       DefinitionUri: infra/step_functions.asl.json
       DefinitionSubstitutions:
-        ParserLambdaArn: !GetAtt ParserLambda.Arn
         SolverLambdaArn: !GetAtt SolverLambda.Arn
         ExplainerLambdaArn: !GetAtt ExplainerLambda.Arn
       Policies:
-        - LambdaInvokePolicy:
-            FunctionName: !Ref ParserLambda
         - LambdaInvokePolicy:
             FunctionName: !Ref SolverLambda
         - LambdaInvokePolicy:

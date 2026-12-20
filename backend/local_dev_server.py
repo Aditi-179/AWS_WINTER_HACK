@@ -1,4 +1,4 @@
-"""Local FastAPI dev server: real OR-Tools solver + Hinglish parser.
+"""Local FastAPI dev server: real OR-Tools solver.
 
 Run from `backend/`:
     .venv/Scripts/python.exe -m uvicorn local_dev_server:app --reload --port 8000
@@ -6,7 +6,7 @@ Run from `backend/`:
 Endpoints
     GET  /init              -> initial 44 tables + 400 solved guests
     POST /seating/export    -> CSV guest list or SVG seating image
-    POST /seating/solve     -> SRS §2.4 request (raw_message allowed)
+    POST /seating/solve     -> SRS §2.4 request
 """
 
 from __future__ import annotations
@@ -52,7 +52,6 @@ async def search_timeout(request, exc: TimeoutError):
     return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
-from parser_lambda.handler import parse_hinglish_regex as parse_hinglish  # noqa: E402
 
 
 def _venue_metadata() -> dict[str, Any]:
@@ -152,13 +151,6 @@ def init_event(num_tables: int = 44, num_guests: int = 400, layout_only: bool = 
 
 @app.post("/seating/solve", response_model=SolveResponse)
 def solve_seating(request: SolveRequest) -> SolveResponse:
-    """Raw Hinglish is parsed locally when structured_delta is absent."""
-    if request.structured_delta is None and (request.raw_message or "").strip():
-        try:
-            delta = parse_hinglish(request.raw_message or "", [g.model_dump() for g in request.current_guests])
-        except ValueError as exc:
-            raise HTTPException(status_code=422, detail=str(exc)) from exc
-        request = request.model_copy(update={"structured_delta": delta})
     try:
         return solve(request)
     except ValueError as exc:

@@ -1,32 +1,7 @@
 {
-  "Comment": "Baithak V1 Sync Express Workflow: Parse (optional) -> Solve (OR-Tools) -> Explain/Verify",
-  "StartAt": "CheckStructuredDelta",
+  "Comment": "Solve seating and verify the result",
+  "StartAt": "InvokeSolverLambda",
   "States": {
-    "CheckStructuredDelta": {
-      "Type": "Choice",
-      "Choices": [
-        {
-          "Or": [
-            {
-              "Variable": "$.structured_delta",
-              "IsPresent": false
-            },
-            {
-              "Variable": "$.structured_delta",
-              "IsNull": true
-            }
-          ],
-          "Next": "InvokeParserLambda"
-        }
-      ],
-      "Default": "InvokeSolverLambda"
-    },
-    "InvokeParserLambda": {
-      "Type": "Task",
-      "Resource": "${ParserLambdaArn}",
-      "ResultPath": "$",
-      "Next": "InvokeSolverLambda"
-    },
     "InvokeSolverLambda": {
       "Type": "Task",
       "Resource": "${SolverLambdaArn}",
