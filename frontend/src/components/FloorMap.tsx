@@ -23,6 +23,7 @@ import { seatingSetup, tablePlaces } from "@/lib/roster";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
+  previousPlan?: { tables: Table[]; guests: Guest[] };
   climatePreview?: boolean;
   tables: Table[];
   guests: Guest[];
@@ -89,6 +90,7 @@ function SeatExplanation({ guest, table, guests, tables, reason }: {
 }
 
 export function FloorMap({
+  previousPlan,
   climatePreview = false,
   tables,
   guests,
@@ -96,7 +98,8 @@ export function FloorMap({
   movedGuests,
   isPreviewMode,
 }: FloorMapProps) {
-  const [viewMode, setViewMode] = useState<"2d" | "3d">(climatePreview ? "2d" : "3d");
+  const [viewMode, setViewMode] = useState<"2d" | "3d">(isPreviewMode || climatePreview ? "2d" : "3d");
+  const [replay, setReplay] = useState(0);
   const [zoom, setZoom] = useState(1);
   const viewport = React.useRef<HTMLDivElement>(null);
   const center = React.useRef({ x: 0.5, y: 0.5 });
@@ -184,6 +187,33 @@ export function FloorMap({
     return {scale,settings};
   },[tables,guestsByTable]);
 
+  const origins = useMemo(() => {
+    const seats = new Map<string, { x: number; y: number }>();
+    if (!previousPlan) return seats;
+    const grouped = new Map<string, Guest[]>();
+    for (const guest of previousPlan.guests) {
+      if (!guest.current_table_id) continue;
+      const group = grouped.get(guest.current_table_id) ?? [];
+      group.push(guest);
+      grouped.set(guest.current_table_id, group);
+    }
+    let spacing = 82;
+    for (const a of previousPlan.tables) for (const b of previousPlan.tables) {
+      if (a !== b) spacing = Math.min(spacing, Math.hypot(a.x-b.x, a.y-b.y));
+    }
+    const radius = SEAT_RING_RADIUS * spacing / 82;
+    for (const table of previousPlan.tables) {
+      const group = grouped.get(table.table_id) ?? [];
+      group.sort((a,b) => a.guest_id.localeCompare(b.guest_id));
+      for (const {guest,angle} of tablePlaces(table, group)) {
+        if (guest) seats.set(guest.guest_id, {
+          x: table.x + radius * Math.cos(angle), y: table.y + radius * Math.sin(angle),
+        });
+      }
+    }
+    return seats;
+  }, [previousPlan]);
+
   const conflictLines = useMemo(() => {
     if (!uncleRadar) return [];
     const guestMap = new Map<string, Guest>();
@@ -257,6 +287,11 @@ export function FloorMap({
       <div className="map-strip relative z-20">
         <div className="map-tools pointer-events-auto flex items-center gap-1 max-sm:[&_button]:px-2 rounded-2xl border border-[var(--line)] bg-[var(--surface)]/95 p-2 shadow-lg backdrop-blur">
           {/* Map mode */}
+          {isPreviewMode && viewMode === "2d" && (movedGuests.length ? (
+            <button type="button" disabled={!!reduceMotion} onClick={() => setReplay(n => n + 1)}>
+              Replay seating
+            </button>
+          ) : <span className="px-2 text-xs">No guests changed tables</span>)}
           <div className="inline-flex items-center rounded-xl border border-stone-700/80 bg-stone-900/90 p-0.5">
             <button
               type="button"
@@ -703,8 +738,12 @@ export function FloorMap({
             const radius=SEAT_RING_RADIUS*overhead.scale;
             const x=table.x+radius*Math.cos(angle);
             const y=table.y+radius*Math.sin(angle);
-            return <motion.g key={guest?"guest-"+guest.guest_id:"empty-"+table.table_id+"-"+index}
-              initial={false} animate={{x,y}} transition={reduceMotion ? { duration: 0 } : {type:"spring",stiffness:120,damping:18}}
+            const start = isPreviewMode && guest && !reduceMotion
+              ? origins.get(guest.guest_id) ?? venue.doors[0] ?? { x: 500, y: 690 }
+              : false;
+            return <motion.g key={guest?"guest-"+guest.guest_id+"-"+replay:"empty-"+table.table_id+"-"+index}
+              initial={start && {x:start.x,y:start.y}} animate={{x,y}}
+              transition={start ? {duration:2, delay:0.35, ease:"easeInOut"} : {duration:0}}
               pointerEvents="none">
               <OverheadSeat guest={guest} angle={angle} scale={seatScale*overhead.scale}
                 moved={!!guest&&isPreviewMode&&movedIdSet.has(guest.guest_id)} />

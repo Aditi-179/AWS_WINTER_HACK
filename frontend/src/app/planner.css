@@ -601,7 +601,7 @@ dialog input {
  .desk .approved-plan h2 {clear:both}
 }
 
-.workspace:not(.viewing-plan) header.bar {padding:14px max(4%, (100% - 1190px)/2)}
+.workspace header.bar {padding:14px max(4%, (100% - 1190px)/2)}
 .flash,.badge {display:flex;align-items:center;gap:8px}
 .badge {width:fit-content}
 .event-summary h1 {margin-top:12px}
@@ -641,7 +641,7 @@ dialog input {
   .setup-options:has(.saved-option[data-available=false]) .new-option {order:-1}
 }
 @media(max-width:760px){
-  .workspace:not(.viewing-plan) header.bar {padding-block:8px}
+  .workspace header.bar {padding-block:8px}
   .workspace .desk fieldset > .line h2 {width:100%;margin-bottom:0}
   .desk .columns h3:first-child,.desk .setup-options h3 {font-size:26px}
   .desk .columns {grid-template-columns:minmax(0,1fr);gap:0}

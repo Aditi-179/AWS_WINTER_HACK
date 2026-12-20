@@ -335,6 +335,18 @@ export function Workspace({
   }
   const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
   const previous = history.find((p) => p.version === draft?.source);
+  const simulationTab = lab || !!simulation;
+  const editHint = busy ? "Please wait for the current operation to finish."
+    : simulation ? "Approve or edit this proposal before changing guests."
+    : view && view !== latest ? "Customize this saved version before changing guests."
+    : lab ? "Open Overview to change guests outside the scenario."
+    : !latest && !draft ? "Set up seating first." : undefined;
+  function openDashboard(openLab: boolean) {
+    if (!view && !simulation && !draft && lab === openLab) return;
+    if ((draft || simulation) && !confirm("Leave this view and discard your unsaved work?")) return;
+    update();
+    setLab(openLab);
+  }
   const impact = simulation?.scenario && latest && !compare
     ? {
         before: exposure(latest.guests, simulation.tables),
@@ -351,34 +363,25 @@ export function Workspace({
         >
           <ArrowLeft size={16} aria-hidden /> My Events
         </button>
-        <strong className="brand">{draft || map || lab ? event.name : "Baithak"}</strong>
+        <strong className="brand">{event.name}</strong>
         <span>
           {event.latest === null
             ? "No approved plan"
             : "Approved v" + event.latest}{" "}
           · Saved in this browser
         </span>
-        {!simulation && (!draft || lab) && (!view || view === latest) && (
           <nav aria-label="Event dashboard" className="scenario-tabs">
-            <button disabled={!!busy} aria-pressed={!lab}
-              onClick={() => update()}>Overview</button>
-            <button disabled={!!busy} aria-pressed={lab}
-              onClick={() => { if (!lab) { update(); setLab(true); } }}>Simulation</button>
+            <button disabled={!!busy} aria-pressed={!simulationTab}
+              onClick={() => openDashboard(false)}>Overview</button>
+            <button disabled={!!busy} aria-pressed={simulationTab}
+              onClick={() => openDashboard(true)}>Simulation</button>
           </nav>
-        )}
-        {!lab && !simulation &&
-          (latest || draft) &&
-          !busy &&
-          (!view || view === latest) && (
-            <>
-              <button onClick={() => setChat(true)}>
+              <button disabled={!!editHint} title={editHint} onClick={() => setChat(true)}>
                 <MessagesSquare size={16} aria-hidden /> Planner Copilot
               </button>
-              <button onClick={() => setManual(true)}>
+              <button disabled={!!editHint} title={editHint} onClick={() => setManual(true)}>
                 <Users size={16} aria-hidden /> Families & relationships
               </button>
-            </>
-          )}
       </header>
       {notice && (
         <p role="status" className="flash">
@@ -457,6 +460,7 @@ export function Workspace({
             venue={map.venue}
             movedGuests={map.moves}
             isPreviewMode={map === simulation}
+            previousPlan={map === simulation ? latest : undefined}
             climatePreview={!!simulation?.scenario || !!map.venue?.climate}
           />
         </>
