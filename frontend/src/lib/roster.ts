@@ -488,7 +488,7 @@ export function check(guests: Guest[], tables: Table[]) {
         b = pinned.get(id);
       if (a && b && Math.hypot(a.x - b.x, a.y - b.y) < 250)
         errors.push(
-          g.guest_id + " and " + id + " need pins at least 250 units apart.",
+          g.name + " (" + a.table_id + ") and " + byId.get(id)!.name + " (" + b.table_id + ") need to sit farther apart.",
         );
     }
   if (

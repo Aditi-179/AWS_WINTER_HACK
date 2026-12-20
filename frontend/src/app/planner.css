@@ -766,3 +766,14 @@ dialog input {
   .viewing-plan .plan-bar:not(.expanded) > :is(.mobile-actions,.approve-action) {display:inline-flex}
   .viewing-plan .plan-bar {align-items:center}
 }
+
+.batch-tables fieldset {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));align-items:end;gap:10px;margin:12px 0;padding:0;border:0}
+.batch-tables fieldset label {display:grid;gap:4px}
+.batch-tables fieldset small,.batch-tables fieldset [role=status] {grid-column:1/-1}
+
+.simple-tables > fieldset {display:grid;gap:12px;margin:14px 0;border:0;padding:0;min-width:0}
+.simple-tables > fieldset > label {display:grid;gap:4px}
+.seat-counter {display:grid;grid-template-columns:minmax(0,1fr) 44px 3ch 44px;gap:6px;align-items:center}
+.seat-counter > span {display:flex;gap:6px;align-items:center}
+.seat-counter output {font-weight:700;text-align:center}
+.seat-counter button {min-height:44px;justify-content:center}

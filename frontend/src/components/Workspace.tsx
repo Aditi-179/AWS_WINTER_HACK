@@ -162,12 +162,12 @@ export function Workspace({
       setBusy("");
     }
   }
-  async function solve(change: Change) {
+  async function solve(change: Change, checkedDraft?: Draft) {
     if (lock.current) return;
     const scenario = change.scenario;
     const current = scenario && latest
       ? { ...copy(latest), tables: scenario.tables, venue: scenario.venue }
-      : draft ?? (latest && copy(latest));
+      : checkedDraft ?? draft ?? (latest && copy(latest));
     if (!current) return;
     const d = fullHall(current);
     setManual(false);
@@ -497,17 +497,33 @@ export function Workspace({
                   <button
                     key={o.option_id}
                     disabled={!!busy}
-                    onClick={() =>
-                      solve({ ...last, options: { ...last.options, ...o.override_payload } })
-                    }
+                    onClick={() => {
+                      const moves = Object.entries(o.recommended_tables ?? {});
+                      if (!moves.length) {
+                        void solve({ ...last, options: { ...last.options, ...o.override_payload } });
+                        return;
+                      }
+                      const moved = new Set(moves.map(([id]) => id));
+                      const delta = last.delta ?? {};
+                      void solve({
+                        ...last,
+                        delta: {
+                          ...delta,
+                          pin_guests: [
+                            ...(delta.pin_guests ?? []).filter(pin => !moved.has(pin.guest_id)),
+                            ...moves.map(([guest_id, table_id]) => ({ guest_id, table_id })),
+                          ],
+                          unpin_guest_ids: delta.unpin_guest_ids?.filter(id => !moved.has(id)),
+                        },
+                      });
+                    }}
                   >
                     {o.title} · {o.impact}
                   </button>
                 ))}
               {failed ? (
-                <p>{failed.infeasible_details?.options.length
-                  ? "Choose an option to preview it. Your approved plan stays unchanged until you save."
-                  : lab ? "Reset or adjust the scenario and try again." : "Review hall settings and guest rules below."}</p>
+                !!failed.infeasible_details?.options.length &&
+                  <p>Choose an option to preview it. Your approved plan stays unchanged until you save.</p>
               ) : (
                 draft && (
                   <button onClick={() => solve(last)}>Try again</button>
@@ -677,7 +693,7 @@ export function Workspace({
                   customHall={customCount !== undefined}
                   change={update}
                   saved={(previous ?? latest)?.guests}
-                  generate={() => solve(empty)}
+                  generate={(checkedDraft) => solve(empty, checkedDraft)}
                   savedName={(previous ?? latest)?.importName}
                   manual={() => setManual(true)}
                 />

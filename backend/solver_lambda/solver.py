@@ -272,7 +272,7 @@ def _rule_core(guests, tables, deadline):
                 continue
             if time.perf_counter() >= deadline:
                 return None
-            apart = assume(f"{g.guest_id} and {guests[j].guest_id} need 250 units of separation")
+            apart = assume(f"{g.name} and {guests[j].name} need tables farther apart")
             for t, blocked in nearby.items():
                 if (local[i], t) in x:
                     model.AddBoolAnd(x[local[j], b].Not() for b in blocked if (local[j], b) in x
@@ -305,16 +305,16 @@ def _conflict_reason(guests: list[Guest], tables: list[Table], deadline=0) -> st
         members = [guests[i] for i in group]
         ids = {g.guest_id for g in members}
         pins = {g.current_table_id for g in members if g.is_pinned}
-        names = ", ".join(sorted(ids))
+        names = ", ".join(g.name for g in members)
         if len(pins) > 1:
-            return f"{names} must sit together but have different pins. Release or change a pin."
+            return f"{names} must sit together, but their table pins place them at different tables."
         if any(ids.intersection(g.avoid_guest_ids) for g in members):
-            return f"{names} must sit together and also sit apart. Review their rules."
+            return f"{names} must sit together and also sit apart. No table arrangement can satisfy both requirements."
         units = sum(g.seat_units for g in members)
         wc = sum(g.needs_wheelchair for g in members)
         if not any((not pins or t.table_id in pins) and t.max_slot_units >= units and
                    (not wc or (t.wheelchair_accessible and t.max_wheelchairs >= wc)) for t in tables):
-            return f"No eligible table for {names}. Check pins, {units} seat units and {wc} wheelchair spaces."
+            return f"No table can seat {names} together within their current pins. They need {units} seat units and {wc} wheelchair spaces at one table."
         if pins:
             tid = next(iter(pins))
             loads[tid] += units
@@ -331,7 +331,17 @@ def _conflict_reason(guests: list[Guest], tables: list[Table], deadline=0) -> st
                 if other in fixed:
                     b = by_id[fixed[other]]
                     if math.hypot(a.x - b.x, a.y - b.y) < CONFLICT_MIN_DISTANCE:
-                        return f"{guest.guest_id} and {other} need pins at least 250 units apart."
+                        partner = next(g for g in guests if g.guest_id == other)
+                        return (f"{guest.name} ({a.table_id}) and {partner.name} ({b.table_id}) "
+                                "need to sit farther apart.")
+    if any(g.avoid_guest_ids for g in guests) and all(
+        math.hypot(a.x - b.x, a.y - b.y) < CONFLICT_MIN_DISTANCE
+        for a in tables for b in tables
+    ):
+        guest = next(g for g in guests if g.avoid_guest_ids)
+        partner = next(g for g in guests if g.guest_id == guest.avoid_guest_ids[0])
+        return (f"{guest.name} and {partner.name} need to sit apart, "
+                "but no two tables in this hall are far enough apart.")
     free = sum(min(t.max_wheelchairs - wheels[t.table_id],
                    (t.max_slot_units - loads[t.table_id]) // 2)
                for t in tables if t.wheelchair_accessible)
@@ -1308,15 +1318,41 @@ def _pin_options(guests, tables, deadline):
     """Find independently verified alternatives without relaxing access or separation."""
     pins = {g.guest_id for g in guests if g.is_pinned}
     prior = {g.guest_id: g.current_table_id for g in guests}
+    by_id = {g.guest_id: g for g in guests}
+    by_table = {t.table_id: t for t in tables}
+    nearby = set()
+    for g in guests:
+        if g.guest_id not in pins:
+            continue
+        a = by_table[g.current_table_id]
+        for other in g.avoid_guest_ids:
+            if other in pins:
+                b = by_table[by_id[other].current_table_id]
+                if math.hypot(a.x - b.x, a.y - b.y) < CONFLICT_MIN_DISTANCE:
+                    nearby.update((g.guest_id, other))
     options = []
     # For a second choice, protect a pin that the first proposal would release.
     for _ in range(2):
         if not pins or time.perf_counter() >= deadline:
             break
-        try:
-            plan = _recover(guests, tables, "repair", min(deadline, time.perf_counter() + 0.45), pins)
-        except TimeoutError:
-            break
+        plan = None
+        for gid in sorted(nearby & pins):
+            if time.perf_counter() >= deadline:
+                break
+            trial = [g.model_copy(update={"is_pinned": False}) if g.guest_id == gid else g for g in guests]
+            candidate = _greedy_assignment(trial, tables, "repair")
+            if candidate is not None and verify(tables, _materialise(trial, tables, candidate)[0], prior).ok:
+                plan = candidate
+                break
+        if plan is None:
+            try:
+                exact_deadline = min(deadline, time.perf_counter() + 0.45)
+                plan = _recover(guests, tables, "repair", exact_deadline, pins)
+            except TimeoutError:
+                if time.perf_counter() >= deadline:
+                    break
+                trial = [g.model_copy(update={"is_pinned": False}) if g.guest_id in pins else g for g in guests]
+                plan = _greedy_assignment(trial, tables, "repair")
         if plan is None:
             break
         released = [g for i, g in enumerate(guests) if g.is_pinned
@@ -1327,11 +1363,13 @@ def _pin_options(guests, tables, deadline):
         trial = [g.model_copy(update={"is_pinned": False}) if g.guest_id in ids else g for g in guests]
         if not verify(tables, _materialise(trial, tables, plan)[0], prior).ok:
             break
-        names = ", ".join(f"{g.name} ({g.guest_id} at {g.current_table_id})" for g in released)
+        destinations = {g.guest_id: tables[plan[i]].table_id for i, g in enumerate(guests) if g.guest_id in ids}
+        moves = ", ".join(f"{g.name} from {g.current_table_id} to {destinations[g.guest_id]}" for g in released)
         options.append(TradeoffOption(
-            option_id=f"RELEASE_PINS_{len(options) + 1}", title=f"Preview releasing pins for {names}",
+            option_id=f"RELEASE_PINS_{len(options) + 1}", title=f"Preview moving {moves}",
             impact=f"Verified seating for {len(guests)} guests with all other pins and mandatory rules kept.",
             override_payload={"release_pins": ids},
+            recommended_tables=destinations,
         ))
         pins.remove(ids[0])
     return options
@@ -1849,19 +1887,27 @@ def solve(request: SolveRequest) -> SolveResponse:
     configured = {t.table_id: t.max_wheelchairs for t in tables}
     capacity = sum(t.max_wheelchairs for t in tables if t.wheelchair_accessible)
     assignment = None
-    if needed <= capacity:
-        assignment = _search(guests, tables, request, deadline)
+    # Preserve time to verify alternatives when the current pins block seating.
+    pinned = any(g.is_pinned for g in guests)
+    search_deadline = deadline - 0.8 if pinned else deadline
+    timeout = None
 
     # Search the accessible tables jointly. Only positions actually used by
     # the verified solution are proposed for organizer confirmation.
-    if assignment is None and needed and request.allow_chair_swaps:
-        for proposal in _swap_layouts(guests, tables, needed):
-            tables = proposal
-            capacity = sum(t.max_wheelchairs for t in tables if t.wheelchair_accessible)
-            if needed <= capacity:
-                assignment = _search(guests, tables, request, deadline)
-                if assignment is not None:
-                    break
+    proposals = [tables]
+    if needed and request.allow_chair_swaps:
+        proposals.extend(_swap_layouts(guests, tables, needed))
+    for tables in proposals:
+        capacity = sum(t.max_wheelchairs for t in tables if t.wheelchair_accessible)
+        if needed > capacity:
+            continue
+        try:
+            assignment = _search(guests, tables, request, search_deadline)
+        except TimeoutError as exc:
+            timeout = exc
+            continue
+        if assignment is not None:
+            break
 
     if needed > capacity:
         base = apply_override_options(request.current_tables, request.override_options)
@@ -1876,7 +1922,12 @@ def solve(request: SolveRequest) -> SolveResponse:
     if assignment is None:
         details = _constraint_conflict_details(tables, guests)
         details.options = _pin_options(guests, tables, deadline)
-        return _infeasible_response(started, _conflict_reason(guests, tables, deadline), details, guests)
+        if timeout and not details.options:
+            raise timeout
+        explanation = ("The search did not verify a plan with the current pins, "
+                       "but it verified the table move below."
+                       if timeout else _conflict_reason(guests, tables, deadline))
+        return _infeasible_response(started, explanation, details, guests)
 
     occupancy = Counter(tables[assignment[i]].table_id for i, g in enumerate(guests) if g.needs_wheelchair)
     changes = {}

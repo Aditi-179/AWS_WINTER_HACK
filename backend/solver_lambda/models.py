@@ -151,6 +151,7 @@ class TradeoffOption(BaseModel):
     title: str
     impact: str
     override_payload: dict[str, list[str]]
+    recommended_tables: dict[str, str] = Field(default_factory=dict)
 
 
 class InfeasibleDetails(BaseModel):

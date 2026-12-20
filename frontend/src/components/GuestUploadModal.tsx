@@ -85,7 +85,8 @@ export function GuestImport({
   const target = review ? rosterTableCount(review.guests, tables, keepLayout) : null;
   const problems = useMemo(() => {
     if (!review || (target !== null && target !== tables.length)) return [];
-    return reviewSetup(review.guests, rosterChairPlan(review.guests, tables)).errors;
+    const setup = reviewSetup(review.guests, rosterChairPlan(review.guests, tables));
+    return setup.canFindAlternatives ? [] : setup.errors;
   }, [review, tables, target]);
   return (
     <section id="roster">

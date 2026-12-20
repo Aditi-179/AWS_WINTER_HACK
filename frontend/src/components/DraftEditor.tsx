@@ -2,6 +2,7 @@ import { useState, useRef, useLayoutEffect, useMemo, useEffect } from "react";
 import { layout } from "@/lib/eventStore";
 import { climateTables } from "@/lib/climate";
 import { Pin, CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
+import { TableSettings } from "./TableSettings";
 import { GuestImport } from "./GuestUploadModal";
 import {
   capacity,
@@ -49,7 +50,7 @@ export function DraftEditor({
   draft: Draft;
   change: (d: Draft) => void;
   saved?: Guest[];
-  generate: () => void;
+  generate: (draft: Draft) => void;
   savedName?: string;
   manual: () => void;
   customHall: boolean;
@@ -102,10 +103,9 @@ export function DraftEditor({
   const needed = units(guests);
   const ready = checked === draft && !blocked && !errors.length;
   useEffect(() => {
-    if (checked === draft && errors.length)
+    if (checked === draft && errors.length && !alternatives)
       document.getElementById("feasibility")?.scrollIntoView({ block: "center" });
-  }, [checked, draft, errors]);
-  const canFindAlternatives = checked === draft && !blocked && alternatives;
+  }, [checked, draft, errors, alternatives]);
   const obsolete = (g: Guest) =>
     !!g.current_table_id &&
     !tables.some((t) => t.table_id === g.current_table_id);
@@ -145,8 +145,12 @@ export function DraftEditor({
         rebuilt.tables = climateTables(resized, rebuilt.venue, current.venue.climate);
       }
       const next = current.venueTables ? fitChairs(rebuilt) : rebuilt;
-      change(next);
-      if (checkAfterResize.current) setChecked(next);
+      if (checkAfterResize.current && reviewSetup(next.guests, next.tables).canFindAlternatives) {
+        generate(next);
+      } else {
+        change(next);
+        if (checkAfterResize.current) setChecked(next);
+      }
     } catch {
       if (id === request.current)
         setLoadError(
@@ -179,7 +183,7 @@ export function DraftEditor({
     change(fitChairs({ ...draft, guests, importName }));
     if (target !== tables.length) void resize(target);
   }
-  function setTables(next: Table[], manualSpace?: string, uniformSize?: number) {
+  function setTables(next: Table[], manualSpace?: Set<string>, uniformSize?: number) {
     const reserveTables = uniformSize === undefined ? draft.reserveTables
       : draft.reserveTables?.map(t => ({ ...t, max_slot_units: uniformSize }));
     if (!draft.venueTables) {
@@ -188,7 +192,7 @@ export function DraftEditor({
     }
     const venueTables = venue.map((t, i) => {
       const updated = next[i];
-      if (t.table_id === manualSpace) return updated;
+      if (manualSpace?.has(t.table_id)) return updated;
       return { ...t, max_slot_units: updated.max_slot_units, wheelchair_limit: updated.wheelchair_limit };
     });
     if (manualSpace) change({ ...draft, tables: next, venueTables, reserveTables });
@@ -305,76 +309,11 @@ export function DraftEditor({
               )}
             </div>
           )}
-          <details>
-            <summary>Adjust individual tables and accessibility</summary>
-            <small>
-              Set a venue limit to cap wheelchair swaps. Leave it blank to review
-              extra positions on accessible tables before approval.
-            </small>
-            <div className="scroll">
-              {tables.map((t) => (
-                <div key={t.table_id} className="line">
-                  {t.table_id}
-                  {(["max_slot_units", "max_wheelchairs"] as const).map((k) => (
-                    <label key={k}>
-                      {k === "max_slot_units" ? "Units" : "Wheelchairs"}
-                      <input
-                        aria-label={t.table_id + " " + k}
-                        type="number"
-                        min={k === "max_slot_units" ? 1 : 0}
-                        max={
-                          k === "max_slot_units"
-                            ? 20
-                            : Math.floor(t.max_slot_units / 2)
-                        }
-                        value={t[k]}
-                        onChange={(e) => {
-                          setEditedHall(true);
-                          editedTables.current.add(t.table_id);
-                          setTables(
-                            tables.map((x) =>
-                              x === t
-                                ? {
-                                    ...x,
-                                    [k]: Number(e.target.value),
-                                    ...(k === "max_wheelchairs"
-                                      ? {
-                                          wheelchair_accessible:
-                                            Number(e.target.value) > 0,
-                                        }
-                                      : {}),
-                                  }
-                                : x,
-                            ),
-                            k === "max_wheelchairs" ? t.table_id : undefined,
-                          );
-                        }}
-                      />
-                    </label>
-                  ))}
-                  <label>
-                    Venue limit
-                    <input
-                      aria-label={t.table_id + " venue wheelchair limit"}
-                      type="number"
-                      min={t.max_wheelchairs}
-                      max={Math.floor(t.max_slot_units / 2)}
-                      placeholder="Review"
-                      value={t.wheelchair_limit ?? ""}
-                      onChange={(e) => {
-                        setEditedHall(true);
-                        editedTables.current.add(t.table_id);
-                        const limit = e.target.value;
-                        setTables(tables.map((x) => x === t ? {
-                          ...x, wheelchair_limit: limit === "" ? null : Number(limit),
-                        } : x));
-                      }}
-                    />
-                  </label>
-                </div>
-              ))}
-            </div>
-          </details>
+          <TableSettings tables={tables} disabled={blocked} apply={(next, ids, spacesChanged) => {
+            setEditedHall(true);
+            ids.forEach(id => editedTables.current.add(id));
+            setTables(next, spacesChanged ? ids : undefined);
+          }} />
           {releasable.length > 0 && (
             <p role="alert">
               {releasable.length} guests have a table that no longer exists.{" "}
@@ -485,10 +424,10 @@ export function DraftEditor({
         />
       </div>
       <div id="feasibility" aria-live="polite">
-        {checked === draft && !!errors.length && <h3>Review your seating</h3>}
+        {checked === draft && !alternatives && !!errors.length && <h3>Review your seating</h3>}
         {checked === draft && (
           <>
-            {errors.map((s) => (
+            {!alternatives && errors.map((s) => (
               <p role="alert" key={s}>
                 {s}{" "}
                 <a
@@ -517,8 +456,6 @@ export function DraftEditor({
                 ? "Review your hall settings"
                 : !guests.length
                   ? "Add guests to get started"
-                  : canFindAlternatives
-                    ? "Check for verified alternatives"
                   : ready
                     ? "Ready to generate seating"
                     : checked === draft
@@ -534,7 +471,7 @@ export function DraftEditor({
                   ? `${needed} seat units needed`
                   : `${needed} of ${total} seat units needed · ${Math.abs(total - needed)} ${needed > total ? "short" : "spare"}`}
           </small>
-          {canCheck && !ready && <small>Select Check Feasibility to enable Generate Seating.</small>}
+          {canCheck && checked !== draft && <small>Check Feasibility will look for seating options if a rule blocks the plan.</small>}
         </div>
         <div>
           <button
@@ -545,6 +482,8 @@ export function DraftEditor({
               if (dirty) {
                 checkAfterResize.current = true;
                 if (!loading) void resize();
+              } else if (alternatives) {
+                generate(draft);
               } else setChecked(draft);
             }}
           >
@@ -552,12 +491,12 @@ export function DraftEditor({
             {ready ? "Feasibility checked" : "Check Feasibility"}
           </button>{" "}
           <button
-            className={ready || canFindAlternatives ? "primary" : ""}
-            disabled={!ready && !canFindAlternatives}
-            onClick={generate}
+            className={ready ? "primary" : ""}
+            disabled={!ready}
+            onClick={() => generate(draft)}
           >
             <Sparkles size={16} />
-            {canFindAlternatives ? "Find alternatives" : "Generate Seating"}
+            Generate Seating
           </button>
         </div>
       </div>

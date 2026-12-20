@@ -143,6 +143,7 @@ export interface Metrics {
 }
 
 export interface TradeoffOption {
+  recommended_tables?: Record<string, string>;
   option_id: string;
   title: string;
   impact: string;

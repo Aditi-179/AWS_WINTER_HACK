@@ -67,7 +67,7 @@ def test_joint_conflict_explains_triangle_without_relaxing_separation():
               guest("B", avoid_guest_ids=["C"]), guest("C")]
     result = solver.solve(SolveRequest(tables=[table(0, 0), table(1, 300)], guests=guests))
     assert result.status == "INFEASIBLE" and not result.infeasible_details.options
-    assert result.explanation.count("250 units of separation") == 3
+    assert result.explanation.count("need tables farther apart") == 3
 
 
 def test_unused_wheelchair_positions_can_be_filled_and_restored():
