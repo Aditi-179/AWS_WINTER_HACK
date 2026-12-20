@@ -263,6 +263,16 @@ dialog input {
 .desk input[aria-invalid=true] {border-color:#9c3325}
 .filename {overflow-wrap:anywhere;margin:8px 0}
 .filename span {flex:1;min-width:0}
+.roster-source {overflow-wrap:anywhere;min-width:0;font-size:13px;color:#294c58}
+.desk .compact-drop {
+  display:flex;flex-wrap:wrap;align-items:center;gap:14px;
+  padding:0;background:none;border:none
+}
+.desk .compact-drop label {
+  margin:0;background:white;border:1px solid #c7b392;border-radius:10px;padding:10px 14px
+}
+.compact-drop .pick-file {font-size:13px}
+.desk .compact-drop label:hover {background:var(--sky-light)}
 .desk .drop {text-align:center;font-size:13px}
 .desk .drop label {cursor:pointer;margin:0 0 6px;justify-items:center;padding:8px}
 .desk .drop:focus-within {outline:3px solid var(--orange);outline-offset:3px}
@@ -280,6 +290,12 @@ dialog input {
   box-shadow:0 4px 22px #6240101a;font-size:14px
 }
 .draft-actions small {display:block;margin-top:4px}
+.draft-actions button.primary:not(:disabled) {
+  background:#c2410c;border-color:#ac3707;color:white;
+  box-shadow:0 3px 8px #c2410c30
+}
+.draft-actions button.primary:not(:disabled):hover {background:#a83700}
+.draft-actions button {min-height:44px}
 .desk :is(button, input, select,summary,a) {scroll-margin-bottom:150px}
 .app-shell button.primary:hover:not(:disabled){background:var(--orange-dark)}
 .desk button:disabled {cursor:not-allowed}
