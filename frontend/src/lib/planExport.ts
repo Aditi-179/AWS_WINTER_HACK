@@ -23,8 +23,12 @@ async function pngFromSvg(svg: Blob): Promise<Blob> {
       image.src = url;
     });
     const canvas = document.createElement("canvas");
-    canvas.width = image.naturalWidth * 2;
-    canvas.height = image.naturalHeight * 2;
+    // Keep text sharp on small plans without exhausting mobile canvas memory
+    // on a full hall. Use the same scale on both axes.
+    const { naturalWidth: width, naturalHeight: height } = image;
+    const scale = Math.min(2, 8192 / Math.max(width, height), Math.sqrt(16_000_000 / (width * height)));
+    canvas.width = Math.max(1, Math.floor(width * scale));
+    canvas.height = Math.max(1, Math.floor(height * scale));
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Image export is unavailable in this browser.");
     context.drawImage(image, 0, 0, canvas.width, canvas.height);

@@ -132,6 +132,10 @@ Set the hall size to the number of tables the venue can provide. If 16 of 20 tab
 
 When an RSVP changes, the solver can use any of the 20 tables subject to the existing seating rules. Tables return to reserve when their last guest leaves. Check which tables to set up or clear in **Approve Plan** before saving. To go beyond the configured hall size, edit the hall in a draft.
 
+### Download the seating plan
+
+Open an approved plan or a proposal and select **Download image**. The PNG includes the hall map and an alphabetical guest list for each occupied table. Match the table number on the map to the names and guest IDs below it. Underlined table numbers indicate wheelchair access. For a spreadsheet, select **Download guest list**.
+
 ### Try a late RSVP
 
 After approving the Average roster, open **Simulation**, choose **Late family**, and run the Verma example.

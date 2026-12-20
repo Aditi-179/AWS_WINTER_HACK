@@ -46,6 +46,47 @@ def test_svg_export_is_valid_image_and_lambda_matches_local_route():
     assert ET.fromstring(local.body).tag.endswith("svg")
     assert "Asha &amp; Ravi" in cloud["body"]
     assert "T1" in cloud["body"]
+    assert local.body.decode() == cloud["body"]
+
+
+def test_image_directory_matches_each_assignment_even_with_duplicate_names():
+    request = payload("svg")
+    request["status"] = "proposed"
+    request["tables"] = [request["tables"][i] for i in (0, 3)]
+    request["guests"] = [
+        dict(request["guests"][0], name=name, guest_id=gid, current_table_id=tid)
+        for tid, gid, name in [
+            ("T4", "G003", "Meera Rao"),
+            ("T1", "G002", "Meera Rao"),
+            ("T1", "G001", "Asha & <Kabir>"),
+            ("T4", "G004", "अनन्या जोशी"),
+        ]
+    ]
+    svg = ET.fromstring(export_seating(PlanExportRequest.model_validate(request)).body)
+    cards = {g.attrib["data-table"]: list(g.itertext()) for g in svg.findall(".//*[@data-table]")}
+    assert set(cards) == {"T1", "T4"}
+    assert cards["T1"][-4:] == ["Asha & <Kabir>", "G001", "Meera Rao", "G002"]
+    assert cards["T4"][-4:] == ["Meera Rao", "G003", "अनन्या जोशी", "G004"]
+    assert "Proposed  ·  v2" in list(svg.itertext())
+
+
+def test_image_wraps_long_entries_and_retains_all_guests_at_max_hall_size():
+    request = payload("svg")
+    request["tables"] = [t.model_dump() for t in generate_custom_tables(80)]
+    request["guests"] = [
+        dict(request["guests"][0], name=f"Guest {i}", guest_id=f"G{i:03d}",
+             current_table_id=f"T{i // 10 + 1}")
+        for i in range(800)
+    ]
+    request["guests"][0].update(name="Ananya " * 9, guest_id="Invite-" + "12345" * 9)
+    root = ET.fromstring(export_seating(PlanExportRequest.model_validate(request)).body)
+    cards = root.findall(".//*[@data-table]")
+    assert len(cards) == 80
+    first = "".join(cards[0].itertext()).replace(" ", "")
+    assert "Ananya" * 9 in first
+    assert "Invite-" + "12345" * 9 in first
+    assert "G799" in list(cards[-1].itertext())
+    assert int(root.attrib["height"]) > 900
 
 
 def test_export_after_last_guest_cancels_has_no_tables():
