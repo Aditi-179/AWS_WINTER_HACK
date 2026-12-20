@@ -2,6 +2,10 @@
 
 ### File 4: `docs/ARCHITECTURE.md`
 
+
+
+
+
 ```markdown
 # ARCHITECTURE.md — V1 Serverless Architecture (With V2 Extension Points)
 
