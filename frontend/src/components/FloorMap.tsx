@@ -19,7 +19,7 @@ import { OverheadDefs, OverheadSeat } from "./OverheadVenue";
 import { venueTheme as C } from "./venueTheme";
 import { ThreeFloorMap } from "@/components/ThreeFloorMap";
 import { checkMove, explainSeat, riskLimit, warmTarget } from "@/lib/climate";
-import { seatingSetup, tablePlaces, tableUsage } from "@/lib/roster";
+import { seatingSetup, tablePlaces, layoutActiveTables, tableUsage } from "@/lib/roster";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
@@ -137,7 +137,8 @@ export function FloorMap({
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
-  const { active, counts } = useMemo(() => tableUsage(tables, guests), [tables, guests]);
+  const { active: occupied, counts } = useMemo(() => tableUsage(tables, guests), [tables, guests]);
+  const active = useMemo(() => layoutActiveTables(tables, occupied), [tables, occupied]);
   const tableMap = useMemo(() => {
     const map = new Map<string, Table>();
     for (const t of tables) map.set(t.table_id, t);
@@ -186,8 +187,8 @@ export function FloorMap({
 
   const overhead = useMemo(() => {
     let spacing = 82;
-    for (const t of tables) {
-      for (const other of tables) {
+    for (const t of active) {
+      for (const other of active) {
         if (t !== other) spacing = Math.min(spacing, Math.hypot(t.x-other.x,t.y-other.y));
       }
     }
@@ -199,7 +200,7 @@ export function FloorMap({
       return {table, guests, places, seatScale};
     });
     return {scale,settings};
-  },[tables,active,guestsByTable]);
+  },[active,guestsByTable]);
 
   const origins = useMemo(() => {
     const seats = new Map<string, { x: number; y: number }>();
@@ -212,11 +213,12 @@ export function FloorMap({
       grouped.set(guest.current_table_id, group);
     }
     let spacing = 82;
-    for (const a of previousPlan.tables) for (const b of previousPlan.tables) {
+    const previousTables = layoutActiveTables(previousPlan.tables, tableUsage(previousPlan.tables, previousPlan.guests).active);
+    for (const a of previousTables) for (const b of previousTables) {
       if (a !== b) spacing = Math.min(spacing, Math.hypot(a.x-b.x, a.y-b.y));
     }
     const radius = SEAT_RING_RADIUS * spacing / 82;
-    for (const table of previousPlan.tables) {
+    for (const table of previousTables) {
       const group = grouped.get(table.table_id) ?? [];
       group.sort((a,b) => a.guest_id.localeCompare(b.guest_id));
       for (const {guest,angle} of tablePlaces(table, group)) {
@@ -233,6 +235,7 @@ export function FloorMap({
     const guestMap = new Map<string, Guest>();
     for (const g of guests) guestMap.set(g.guest_id, g);
 
+    const positions = new Map(active.map(t => [t.table_id, t]));
     const seen = new Set<string>();
     const lines: Array<{
       key: string;
@@ -265,17 +268,17 @@ export function FloorMap({
 
         lines.push({
           key,
-          x1: t1.x,
-          y1: t1.y,
-          x2: t2.x,
-          y2: t2.y,
+          x1: positions.get(t1.table_id)!.x,
+          y1: positions.get(t1.table_id)!.y,
+          x2: positions.get(t2.table_id)!.x,
+          y2: positions.get(t2.table_id)!.y,
           safe,
           label: `${meters}m — ${safe ? "SAFE" : "CONFLICT"}`,
         });
       }
     }
     return lines;
-  }, [uncleRadar, guests, tableMap]);
+  }, [uncleRadar, guests, tableMap, active]);
 
   const selectedTable = selectedTableId && counts.has(selectedTableId)
     ? tableMap.get(selectedTableId) ?? null
@@ -440,7 +443,7 @@ export function FloorMap({
           <div className="h-full w-full overflow-hidden">
             <ThreeFloorMap
               tables={active}
-              layoutTables={tables}
+              layoutTables={active}
               guests={guests}
               venue={venue}
               movedGuests={movedGuests}

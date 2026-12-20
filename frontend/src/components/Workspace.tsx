@@ -7,7 +7,7 @@ import {
   solveSeatingPlan,
   applyOverrideOptionsToTables,
 } from "@/lib/eventStore";
-import { check, setupChanges, tableUsage } from "@/lib/roster";
+import { check, setupChanges, layoutActiveTables, tableUsage } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
@@ -556,7 +556,7 @@ export function Workspace({
                 {latest && (
                   <section className="approved-plan">
                     {latest.venue && <svg className="plan-thumbnail" viewBox={`0 0 ${latest.venue.size.width} ${latest.venue.size.height}`} aria-hidden="true">
-                      {approvedTables?.active.map(table => (
+                      {latest && approvedTables && layoutActiveTables(latest.tables, approvedTables.active).map(table => (
                         <g key={table.table_id} transform={`translate(${table.x} ${table.y})`}>
                           <circle r="30" stroke="currentColor" strokeWidth="8" strokeDasharray="8 8" fill="none" />
                           <circle r="21" fill="currentColor"/>

@@ -181,6 +181,27 @@ export function tableUsage(tables: Table[], guests: Guest[]) {
   return { active, reserve, counts };
 }
 
+// Schematic coordinates for rendering only. The solver uses the venue coordinates.
+export function layoutActiveTables(hall: Table[], active: Table[]): Table[] {
+  if (!active.length || active.length === hall.length) return active;
+  const rowCount = Math.min(new Set(hall.map(t => t.y)).size,
+    active.length <= 2 ? 1 : active.length <= 12 ? 2 : active.length <= 24 ? 3 : active.length <= 48 ? 4 : 5);
+  const ordered = [...active].sort((a, b) => a.y - b.y || a.x - b.x);
+  const base = Math.floor(active.length / rowCount);
+  const extra = active.length % rowCount;
+  const columns = Math.ceil(active.length / rowCount);
+  const step = Math.min(180, 820 / Math.max(1, columns - 1));
+  let index = 0;
+  for (let row = 0; row < rowCount; row++) {
+    const count = base + Number(row < extra);
+    const y = rowCount === 1 ? 370 : Math.round(140 + 460 * row / (rowCount - 1));
+    for (let col = 0; col < count; col++, index++) {
+      ordered[index] = { ...ordered[index], x: Math.round(500 + (col - (count - 1) / 2) * step), y };
+    }
+  }
+  return ordered;
+}
+
 // The CSV describes people, not furniture. Keep the planner's table size
 // and keep any table IDs referenced by the imported or merged roster.
 export function rosterTableCount(guests: Guest[], tables: Table[], keepLayout = false) {
