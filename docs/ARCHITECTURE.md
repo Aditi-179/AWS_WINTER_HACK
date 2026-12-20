@@ -6,6 +6,10 @@
 
 
 
+
+
+
+
 ```markdown
 # ARCHITECTURE.md — V1 Serverless Architecture (With V2 Extension Points)
 
