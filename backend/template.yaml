@@ -194,3 +194,4 @@ Outputs:
   StorageBucketArn:
     Description: Baithak S3 bucket ARN
     Value: !GetAtt BaithakStorageBucket.Arn
+ v 
