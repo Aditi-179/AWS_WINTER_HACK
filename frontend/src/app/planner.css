@@ -250,6 +250,16 @@ dialog input {
 }
 .hall-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .hall-fields label {min-width:0;align-content:end}
+.desk .setup-note, dialog .setup-note {display:grid;gap:7px;margin-block:12px;line-height:1.5}
+.desk .setup-note button {justify-self:start;font-size:13px}
+.desk .columns label.import-sizing {
+  display:flex;align-items:center;gap:10px;padding:10px 12px;
+  border:1px solid var(--rule);border-radius:8px;background:var(--paper)
+}
+.desk .columns .import-sizing input[type=checkbox] {
+  width:18px;height:18px;min-height:18px;flex:none;accent-color:var(--wine)
+}
+.desk .import-sizing small {display:block}
 .desk input[aria-invalid=true] {border-color:var(--error)}
 .filename {overflow-wrap:anywhere;margin:8px 0}
 .filename span {flex:1;min-width:0}

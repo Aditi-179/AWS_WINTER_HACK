@@ -8,6 +8,10 @@ import {
   tablePlaces,
   swapCandidate,
   reviewSetup,
+  rosterTableCount,
+  rosterChairPlan,
+  spaces,
+  setupChanges,
 } from "../src/lib/roster.ts";
 
 const header = "guest_id,name,family_id";
@@ -137,4 +141,43 @@ test("reject duplicates, dangling links and incompatible companion pins", () => 
     /cannot sit together/,
   );
   assert.match(check(guests.slice(0, 1), tables).errors.join(), /caregiver/);
+});
+
+test("a 45-person roster proposes five positions without changing the venue", () => {
+  const hall = Array.from({ length: 10 }, (_, i) => ({
+    ...tables[0], table_id: "T" + (i + 1), max_slot_units: 5,
+    wheelchair_accessible: i < 2, max_wheelchairs: i < 2 ? 1 : 0,
+    draught_risk: 0, warmth_score: 8,
+  }));
+  const csv = header + ",needs_wheelchair\n" + Array.from({ length: 45 },
+    (_, i) => `G${i},Guest ${i},F${i},${i < 5}`).join("\n");
+  const { guests } = parseRoster(csv, [], false);
+  const plan = rosterChairPlan(guests, hall);
+  assert.equal(rosterTableCount(guests, hall), 10);
+  assert.equal(units(guests), 50);
+  assert.equal(spaces(hall), 2);
+  assert.equal(spaces(plan), 5);
+  assert.deepEqual(plan.map(t => t.max_wheelchairs), [1,1,1,1,1,0,0,0,0,0]);
+  assert.deepEqual(reviewSetup(guests, plan).errors, []);
+  assert.deepEqual(reviewSetup(guests, plan).warnings, []);
+  const seated = guests.slice(0, 5).map((g, i) => ({ ...g, current_table_id: "T" + (i + 1) }));
+  assert.deepEqual(setupChanges(hall, seated).map(c => c.id), ["T3", "T4", "T5"]);
+  const capped = hall.map(t => ({ ...t, wheelchair_limit: t.max_wheelchairs }));
+  assert.equal(rosterChairPlan(guests, capped), capped);
+  assert.ok(reviewSetup(guests, capped).errors.length);
+});
+
+test("sizing uses the merged roster, keeps table references and respects bounds", () => {
+  const hall = Array.from({ length: 12 }, (_, i) => ({
+    ...tables[0], table_id: "T" + (i + 1), max_slot_units: 5,
+  }));
+  const { guests } = parseRoster(header + ",needs_wheelchair\nA,Anya,F,true", [], false);
+  assert.equal(rosterTableCount(guests, hall), 4);
+  const merged = parseRoster(header + ",current_table_id\nB,Ajay,F,T9", guests, true);
+  assert.equal(rosterTableCount(merged.guests, hall), 9);
+  assert.equal(rosterTableCount(guests, [...hall, tables[0]]), null);
+  assert.equal(rosterTableCount(Array(161).fill(guests[0]), hall), null);
+  assert.equal(spaces(rosterChairPlan(guests, hall)), 1);
+  assert.equal(spaces(rosterChairPlan(merged.guests.slice(0, 1), hall)), 0);
+  assert.equal(spaces(hall), 12);
 });

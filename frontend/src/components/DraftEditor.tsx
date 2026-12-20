@@ -7,12 +7,24 @@ import {
   capacity,
   spaces,
   reviewSetup,
+  rosterChairPlan,
   seatingSetup,
   units,
 } from "@/lib/roster";
 import type { EventState, Guest, Table } from "@/types/seating";
 
-export type Draft = EventState & { source: number | null; importName?: string };
+export type Draft = EventState & {
+  source: number | null;
+  importName?: string;
+  // Original venue settings stay separate from the editable import proposal.
+  venueTables?: Table[];
+};
+
+function fitChairs(draft: Draft): Draft {
+  const venueTables = draft.venueTables ?? draft.tables;
+  return { ...draft, venueTables, tables: rosterChairPlan(draft.guests, venueTables) };
+}
+
 export function DraftEditor({
   draft,
   change,
@@ -20,6 +32,7 @@ export function DraftEditor({
   generate,
   savedName,
   manual,
+  autoSize,
 }: {
   draft: Draft;
   change: (d: Draft) => void;
@@ -27,11 +40,17 @@ export function DraftEditor({
   generate: () => void;
   savedName?: string;
   manual: () => void;
+  autoSize: boolean;
 }) {
   const [assignments, showAssignments] = useState(false);
   const [checked, setChecked] = useState<Draft>(),
     [pending, setPending] = useState(false);
   const { guests, tables } = draft;
+  const venue = draft.venueTables ?? tables;
+  const suggested = tables.some((t, i) => t.max_wheelchairs !== venue[i].max_wheelchairs);
+  const routes = tables.filter((t, i) => t.wheelchair_accessible && !venue[i].wheelchair_accessible);
+  const [editedHall, setEditedHall] = useState(false);
+  const editedTables = useRef(new Set<string>());
   const [count, setCount] = useState(String(tables.length));
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState("");
@@ -78,26 +97,28 @@ export function DraftEditor({
     !!g.current_table_id &&
     !tables.some((t) => t.table_id === g.current_table_id);
   const releasable = guests.filter((g) => obsolete(g) && !g.is_pinned);
-  async function resize() {
-    if (invalid || !dirty || loading) return;
+  async function resize(target = n) {
+    if (target < 4 || target > 80 || !Number.isInteger(target) || target === tables.length || loading) return;
     const id = ++request.current;
     setLoading(true);
     setLoadError("");
     try {
-      const hall = await layout(n);
+      const hall = await layout(target);
       if (id !== request.current) return;
       const current = latest.current;
-      const byId = new Map(current.tables.map((t) => [t.table_id, t]));
+      const byId = new Map((current.venueTables ?? current.tables).map((t) => [t.table_id, t]));
       const common = current.tables.every(
         (t) => t.max_slot_units === current.tables[0].max_slot_units,
       );
       const resized = hall.tables.map((t) => {
-        const old = byId.get(t.table_id);
-        // Coordinates and comfort scores come from the rebuilt hall.
+        // A new layout has different aisle positions. Only carry over access
+        // settings the planner explicitly edited or copied from a saved plan.
+        const old = current.source !== null || editedTables.current.has(t.table_id)
+          ? byId.get(t.table_id) : undefined;
         return {
           ...t,
           max_slot_units:
-            old?.max_slot_units ??
+            byId.get(t.table_id)?.max_slot_units ??
             (common ? current.tables[0].max_slot_units : t.max_slot_units),
           max_wheelchairs: old?.max_wheelchairs ?? t.max_wheelchairs,
           wheelchair_limit: old?.wheelchair_limit ?? t.wheelchair_limit,
@@ -105,11 +126,12 @@ export function DraftEditor({
             old?.wheelchair_accessible ?? t.wheelchair_accessible,
         };
       });
-      const next: Draft = { ...current, ...hall, tables: resized };
+      const rebuilt: Draft = { ...current, ...hall, tables: resized, venueTables: undefined };
       if (current.venue?.climate) {
-        next.venue = { ...(hall.venue ?? current.venue), climate: current.venue.climate };
-        next.tables = climateTables(resized, next.venue, current.venue.climate);
+        rebuilt.venue = { ...(hall.venue ?? current.venue), climate: current.venue.climate };
+        rebuilt.tables = climateTables(resized, rebuilt.venue, current.venue.climate);
       }
+      const next = current.venueTables ? fitChairs(rebuilt) : rebuilt;
       change(next);
       if (checkAfterResize.current) setChecked(next);
     } catch {
@@ -124,8 +146,30 @@ export function DraftEditor({
       }
     }
   }
-  const setTables = (tables: Table[]) => change({ ...draft, tables });
-  const roster = (guests: Guest[]) => change({ ...draft, guests });
+  function importRoster(guests: Guest[], importName: string | undefined, target: number) {
+    setChecked(undefined);
+    setCount(String(target));
+    setLoadError("");
+    change(fitChairs({ ...draft, guests, importName }));
+    if (target !== tables.length) void resize(target);
+  }
+  function setTables(next: Table[], manualSpace?: string) {
+    if (!draft.venueTables) {
+      change({ ...draft, tables: next });
+      return;
+    }
+    const venueTables = venue.map((t, i) => {
+      const updated = next[i];
+      if (t.table_id === manualSpace) return updated;
+      return { ...t, max_slot_units: updated.max_slot_units, wheelchair_limit: updated.wheelchair_limit };
+    });
+    if (manualSpace) change({ ...draft, tables: next, venueTables });
+    else change(fitChairs({ ...draft, venueTables }));
+  }
+  function roster(guests: Guest[]) {
+    const next = { ...draft, guests };
+    change(draft.venueTables ? fitChairs(next) : next);
+  }
   return (
     <>
       <div className="columns">
@@ -136,7 +180,11 @@ export function DraftEditor({
               {invalid ? "Check table count" : <><b>{n}</b> tables</>}
             </strong>
             {total !== null && <span><b>{total}</b> seat units</span>}
-            <span>{loading ? "Updating layout…" : dirty ? "Layout pending" : <><b>{spaces(tables)}</b> wheelchair spaces</>}</span>
+            <span>
+              {loading ? "Updating layout…" : dirty ? "Layout pending" : (
+                <><b>{spaces(tables)}</b> wheelchair spaces{suggested && " proposed"}</>
+              )}
+            </span>
           </div>
           <div className="hall-fields">
             <label>
@@ -155,6 +203,7 @@ export function DraftEditor({
                   checkAfterResize.current = false;
                   setLoading(false);
                   setLoadError("");
+                  setEditedHall(true);
                   setCount(e.target.value);
                   setChecked(undefined);
                 }}
@@ -195,7 +244,7 @@ export function DraftEditor({
           {invalidSize && <p role="alert">Enter 1 to 20 whole seat units per table.</p>}
           {loadError && (
             <p role="alert">
-              {loadError} <button onClick={resize}>Retry</button>
+              {loadError} <button onClick={() => void resize()}>Retry</button>
             </p>
           )}
           {(invalid || loadError) && (
@@ -208,17 +257,26 @@ export function DraftEditor({
               Keep {tables.length} tables
             </button>
           )}
-          {guests.length > 0 && !dirty && !invalidSize && setup.wheelchairs > 0 && (
-            <p className="setup-note">
-              {setup.wheelchairs} wheelchair spaces needed · {setup.standard}{" "}
-              regular chairs possible
-              {setup.returned > 0 && (
+          {guests.length > 0 && !dirty && !invalidSize && (setup.wheelchairs > 0 || suggested) && (
+            <div className="setup-note" role="status">
+              <strong>{guests.length - setup.wheelchairs} regular chairs · {setup.wheelchairs} wheelchair spaces needed</strong>
+              {suggested && (
                 <>
-                  <br />
-                  Includes {setup.returned} chairs in unused wheelchair space.
+                  <span>
+                    {spaces(venue) === spaces(tables)
+                      ? "Wheelchair spaces have moved between tables."
+                      : `The draft adjusts wheelchair spaces from ${spaces(venue)} to ${spaces(tables)}.`}
+                    {routes.length > 0 && <> Confirm step-free access to {routes.map(t => t.table_id).join(", ")} when you review the swap.</>}
+                  </span>
+                  <button type="button" onClick={() => change({ ...draft, tables: venue, venueTables: undefined })}>
+                    Restore venue settings
+                  </button>
                 </>
               )}
-            </p>
+              {setup.wheelchairs > spaces(tables) && (
+                <span role="alert">{setup.wheelchairs - spaces(tables)} more wheelchair spaces required. Check the table sizes and venue limits.</span>
+              )}
+            </div>
           )}
           <details>
             <summary>Adjust individual tables and accessibility</summary>
@@ -243,7 +301,9 @@ export function DraftEditor({
                             : Math.floor(t.max_slot_units / 2)
                         }
                         value={t[k]}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          setEditedHall(true);
+                          editedTables.current.add(t.table_id);
                           setTables(
                             tables.map((x) =>
                               x === t
@@ -259,8 +319,9 @@ export function DraftEditor({
                                   }
                                 : x,
                             ),
-                          )
-                        }
+                            k === "max_wheelchairs" ? t.table_id : undefined,
+                          );
+                        }}
                       />
                     </label>
                   ))}
@@ -274,6 +335,8 @@ export function DraftEditor({
                       placeholder="Review"
                       value={t.wheelchair_limit ?? ""}
                       onChange={(e) => {
+                        setEditedHall(true);
+                        editedTables.current.add(t.table_id);
                         const limit = e.target.value;
                         setTables(tables.map((x) => x === t ? {
                           ...x, wheelchair_limit: limit === "" ? null : Number(limit),
@@ -376,19 +439,14 @@ export function DraftEditor({
         </section>
         <GuestImport
           guests={guests}
-          tables={tables}
+          tables={venue}
+          autoSize={autoSize && !editedHall}
+          resizePending={dirty || loading}
           importName={draft.importName}
-          apply={(guests, importName) =>
-            change({ ...draft, guests, importName })
-          }
+          apply={importRoster}
           saved={
             saved
-              ? () =>
-                  change({
-                    ...draft,
-                    guests: structuredClone(saved),
-                    importName: savedName,
-                  })
+              ? () => importRoster(structuredClone(saved), savedName, tables.length)
               : undefined
           }
           manual={manual}

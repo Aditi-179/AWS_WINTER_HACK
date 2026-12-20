@@ -56,8 +56,10 @@ export function Workspace({
   const [swap, setSwap] = useState<{
     plan: Plan;
     changes: ReturnType<typeof setupChanges>;
+    routes: string[];
   }>();
-  const [newCount, setNewCount] = useState("44");
+  const [customCount, setCustomCount] = useState<string>();
+  const newCount = customCount ?? "44";
   const [source, setSource] = useState(event.latest),
     [reset, setReset] = useState(0);
   const confirmation = useRef<HTMLDialogElement>(null),
@@ -252,8 +254,9 @@ export function Workspace({
         .filter(g => !seated.has(g.guest_id))
         .map((g) => g.name + " · " + g.guest_id);
       verifiedRevision.current = id;
+      const { venueTables, ...planDraft } = d;
       const plan: Plan = {
-        ...d,
+        ...planDraft,
         tables,
         guests: res.updated_guests,
         version: (event.latest ?? 0) + 1,
@@ -266,11 +269,15 @@ export function Workspace({
         summary: res.explanation,
       };
       const changes = setupChanges(
-        configured,
+        venueTables ?? configured,
         plan.guests,
         d.source === null ? undefined : latest?.guests,
       );
-      if (changes.length) setSwap({ plan, changes });
+      const routes = venueTables
+        ? tables.filter((t, i) => t.wheelchair_accessible && !venueTables[i].wheelchair_accessible)
+          .map(t => t.table_id)
+        : [];
+      if (changes.length || routes.length) setSwap({ plan, changes, routes });
       else {
         setLab(false);
         setSimulation(plan);
@@ -618,7 +625,7 @@ export function Workspace({
                           min={4}
                           max={80}
                           value={newCount}
-                          onChange={(e) => setNewCount(e.target.value)}
+                          onChange={(e) => setCustomCount(e.target.value)}
                         />
                       </label>
                       <p role="status" className="capacity-readout">
@@ -662,6 +669,7 @@ export function Workspace({
                 <DraftEditor
                   key={reset}
                   draft={draft}
+                  autoSize={customCount === undefined && draft.source === null}
                   change={update}
                   saved={(previous ?? latest)?.guests}
                   generate={() => solve(empty)}
@@ -703,6 +711,7 @@ export function Workspace({
       {swap && (
         <SwapDialog
           changes={swap.changes}
+          routes={swap.routes}
           cancel={() => {
             setSwap(undefined);
             setNotice(
@@ -780,10 +789,12 @@ export function Workspace({
 
 function SwapDialog({
   changes,
+  routes,
   allow,
   cancel,
 }: {
   changes: ReturnType<typeof setupChanges>;
+  routes: string[];
   allow: () => void;
   cancel: () => void;
 }) {
@@ -802,6 +813,13 @@ function SwapDialog({
     <dialog ref={ref} aria-labelledby="swap-title" onCancel={cancel}>
       <span className="eyebrow">Wheelchair access</span>
       <h2 id="swap-title">Allow automatic chair swap?</h2>
+      {routes.length > 0 && (
+        <p className="setup-note">
+          <strong>Confirm step-free access to {routes.join(", ")}.</strong>
+          Only allow this layout if the venue has accessible routes and enough
+          clearance at these tables. Otherwise cancel and restore the venue settings.
+        </p>
+      )}
       {release > 0 && (
         <p>
           Replace {release} unused wheelchair{" "}
@@ -831,11 +849,11 @@ function SwapDialog({
           </div>
         ))}
       </div>
-      {changes.some((c) => c.after > c.limit) && (
+      {changes.some((c) => c.after > c.limit && !routes.includes(c.id)) && (
         <p className="rounded-lg bg-[var(--sky-light)] p-3">
           This exceeds the configured wheelchair limit at{" "}
           {changes
-            .filter((c) => c.after > c.limit)
+            .filter((c) => c.after > c.limit && !routes.includes(c.id))
             .map((c) => c.id)
             .join(", ")}
           . Allow only if the venue can provide the extra clearance at these

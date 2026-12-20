@@ -52,5 +52,52 @@ try{
  await p.screenshot({path:".checks/mobile.png",fullPage:true});
  assert.ok(await p.evaluate(()=>document.documentElement.scrollWidth<=390));
  assert.ok(await generate.isEnabled());
+ // A fresh draft uses the selected table size and the confirmed roster.
+ await p.setViewportSize({width:1366,height:850});
+ p.once("dialog",dialog=>dialog.accept());
+ await button("My Events").click();
+ await button("Create Event").click();
+ await p.locator("[name=name]").fill("Accessible banquet");
+ await button("Create Event").click();
+ await button("Create seating draft").click();
+ await size.fill("5");
+ const requirements = {
+   name:"roster.csv",mimeType:"text/csv",
+   buffer:Buffer.from("guest_id,name,family_id,needs_wheelchair\n"+
+     Array.from({length:45},(_,i)=>`G${i},Guest ${i},F${i},${i<5}`).join("\n")),
+ };
+ await upload.setInputFiles(requirements);
+ const fit=p.getByRole("checkbox",{name:/Resize the draft from 44 to 10 tables/});
+ await fit.waitFor();
+ assert.ok(await fit.isChecked());
+ assert.equal(await count.inputValue(),"44");
+ await button("Cancel import").click();
+ assert.equal(await count.inputValue(),"44");
+ // Keep existing aisle positions by default when a companion has a table pin.
+ await upload.setInputFiles({
+   ...csv,buffer:Buffer.from("guest_id,name,family_id,needs_wheelchair,caregiver_ids,is_pinned,current_table_id\nG1,Ria,F1,true,G2,,\nG2,Jay,F1,,,true,T10"),
+ });
+ await fit.waitFor();
+ assert.equal(await fit.isChecked(),false);
+ await fit.check();
+ await button("Cancel import").click();
+ await upload.setInputFiles(requirements);
+ await button("Confirm import to draft").click();
+ await p.getByText("5 wheelchair spaces proposed",{exact:true}).waitFor();
+ assert.equal(await count.inputValue(),"10");
+ assert.equal(await size.inputValue(),"5");
+ await p.getByText("50 seat units",{exact:true}).waitFor();
+ const wheelchairInputs=p.locator('#hall input[aria-label$="max_wheelchairs"]');
+ const positions=()=>wheelchairInputs.evaluateAll(inputs=>inputs.reduce((n,x)=>n+Number(x.value),0));
+ assert.equal(await wheelchairInputs.count(),10);
+ assert.equal(await positions(),5);
+ await check.click();
+ await generate.click();
+ await p.getByRole("dialog").getByText(/Confirm step-free access/).waitFor();
+ await p.getByRole("dialog").getByRole("button",{name:"Cancel"}).click();
+ await button("Restore venue settings").click();
+ assert.equal(await positions(),2);
+ assert.ok(await generate.isDisabled());
+ await p.getByText(/Imported .*roster.csv/).waitFor();
  console.log("Hall workflow passed")
 }finally{await browser.close()}

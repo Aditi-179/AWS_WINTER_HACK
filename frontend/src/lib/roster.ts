@@ -167,6 +167,62 @@ export const units = (guests: Guest[]) =>
 export const chairs = (guests: Guest[]) =>
   guests.filter((g) => g.needs_wheelchair).length;
 
+// The CSV describes people, not furniture. Keep the planner's table size
+// and keep any table IDs referenced by the imported or merged roster.
+export function rosterTableCount(guests: Guest[], tables: Table[]) {
+  const size = tables[0]?.max_slot_units;
+  if (!guests.length || !size || tables.some(t => !validCapacity(t) || t.max_slot_units !== size))
+    return null;
+  const wheelchairs = chairs(guests);
+  if (wheelchairs && size < 2) return null;
+  const count = Math.max(
+    4,
+    Math.ceil(units(guests) / size),
+    wheelchairs ? Math.ceil(wheelchairs / Math.floor(size / 2)) : 0,
+    ...guests.map(g => Number(/^T(\d+)$/.exec(g.current_table_id ?? "")?.[1] ?? 0)),
+  );
+  return count <= 80 ? count : null;
+}
+
+// Preview only. Never treat a newly proposed route as venue-confirmed.
+// Existing accessible tables take priority. If those cannot hold the
+// roster, spread positions over additional tables for explicit review.
+export function rosterChairPlan(guests: Guest[], tables: Table[]) {
+  if (!guests.length || units(guests) > capacity(tables) ||
+      tables.some(t => !validCapacity(t))) return tables;
+  const required = chairs(guests);
+  const rows = tables.map(table => {
+    const assigned = guests.filter(g => g.current_table_id === table.table_id);
+    const pins = assigned.filter(g => g.is_pinned);
+    const limit = Math.min(table.wheelchair_limit ?? Infinity,
+      Math.floor((table.max_slot_units - pins.length + chairs(pins)) / 2));
+    return { table, limit, count: chairs(pins), seated: chairs(assigned) };
+  });
+  if (rows.some(r => r.count > r.limit)) return tables;
+  const accessible = rows.filter(r => r.table.wheelchair_accessible);
+  const candidates = accessible.reduce((n, r) => n + r.limit, 0) >= required &&
+    rows.every(r => !r.count || r.table.wheelchair_accessible)
+    ? accessible : rows;
+  let left = required - rows.reduce((n, r) => n + r.count, 0);
+  while (left > 0) {
+    const next = candidates.filter(r => r.count < r.limit).sort((a, b) =>
+      Number(b.count < b.seated) - Number(a.count < a.seated) ||
+      Number(b.count < b.table.max_wheelchairs) - Number(a.count < a.table.max_wheelchairs) ||
+      a.count - b.count ||
+      Number(b.table.wheelchair_accessible) - Number(a.table.wheelchair_accessible) ||
+      a.table.draught_risk - b.table.draught_risk ||
+      b.table.warmth_score - a.table.warmth_score
+    )[0];
+    if (!next) return tables;
+    next.count++;
+    left--;
+  }
+  if (rows.every(r => r.count === r.table.max_wheelchairs)) return tables;
+  return rows.map(({table, count}) => count === table.max_wheelchairs ? table : {
+    ...table, max_wheelchairs: count, wheelchair_accessible: table.wheelchair_accessible || count > 0,
+  });
+}
+
 // Candidate layout only. A pair of chairs must fit at the same accessible
 // table. Never increase total units, move a pin or invent an accessible route.
 export function swapCandidate(guests: Guest[], tables: Table[]) {
@@ -222,8 +278,8 @@ export function reviewSetup(guests: Guest[], tables: Table[]) {
     ...t, max_wheelchairs: t.wheelchair_limit ?? Math.floor(t.max_slot_units / 2),
   } : t);
   const result = check(guests, potential);
-  if (candidate !== tables && !result.errors.length) {
-    const extra = spaces(candidate) - spaces(tables);
+  const extra = spaces(candidate) - spaces(tables);
+  if (extra > 0 && !result.errors.length) {
     result.warnings.push(
       `Swap available. Remove ${extra * 2} regular chairs for ${extra} more wheelchair spaces. You’ll review the tables before accepting.`,
     );
