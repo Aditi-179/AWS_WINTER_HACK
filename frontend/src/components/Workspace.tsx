@@ -4,9 +4,8 @@ import {
   layout,
   solveSeatingPlan,
   applyOverrideOptionsToTables,
-  resolveLocalConflictDelta,
 } from "@/lib/eventStore";
-import { check, setupChanges, swapCandidate } from "@/lib/roster";
+import { check, setupChanges, capacity, units } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
@@ -22,6 +21,7 @@ type Change = {
   raw: string | null;
   delta: StructuredDelta | null;
   options?: OverrideOptions;
+  arrivalId?: string;
 };
 const empty: Change = { raw: null, delta: null };
 export function Workspace({
@@ -124,6 +124,22 @@ export function Workspace({
     if (lock.current) return;
     const d = draft ?? (latest && copy(latest));
     if (!d) return;
+    if (change.raw) {
+      const query = change.raw.match(/^(?:is )?table\s*(\d+)\s+(?:is )?(?:full|free|available)[?.!]?$/i);
+      const seats = /^(?:how many|kitne|kitni)\b.*\b(?:seats?|chairs?|places?)\b/i.test(change.raw);
+      if (seats || query) {
+        const tableId = query?.[1] ?? change.raw.match(/\b(?:table\s*|T)(\d+)\b/i)?.[1];
+        const tid = tableId ? "T" + tableId : null;
+        const tables = d.tables.filter(t => !tid || t.table_id === tid);
+        const guests = d.guests.filter(g => !tid || g.current_table_id === tid);
+        const remaining = capacity(tables) - units(guests);
+        setNotice(tables.length
+          ? (tid ?? "Hall") + " · " + Math.abs(remaining) + (remaining < 0 ? " units short" : " regular seat units free")
+          : "Unknown table " + tid);
+        setChat(false);
+        return;
+      }
+    }
     setChat(false);
     setManual(false);
     update(d);
@@ -134,71 +150,60 @@ export function Workspace({
       d.tables,
       change.options ?? null,
     );
-    let tables = swapCandidate(d.guests, configured);
-    const problems = check(d.guests, tables).errors;
-    if (
-      problems.length &&
-      !(d.guests.length === 0 && (change.delta?.add_families || change.raw))
-    ) {
-      setError(problems.join(" "));
-      return;
+    const activeIds = new Set(d.guests.map(g => g.guest_id));
+    const retired = new Set<string>();
+    for (const plan of history) {
+      for (const guest of plan.guests) {
+        if (!activeIds.has(guest.guest_id)) retired.add(guest.guest_id);
+      }
     }
     lock.current = true;
     setBusy("Finding seats and verifying rules…");
     try {
-      let res = await solveSeatingPlan({
+      const res = await solveSeatingPlan({
         event_id: event.id,
-        current_tables: tables === configured ? d.tables : tables,
+        current_tables: d.tables,
         current_guests: d.guests,
         mode: d.guests.some((g) => g.current_table_id) ? "repair" : "initial",
         raw_message: change.raw,
-        structured_delta:
-          change.delta ??
-          (change.raw ? resolveLocalConflictDelta(change.raw, d.guests) : {}),
-        override_options: tables === configured ? (change.options ?? {}) : {},
+        structured_delta: change.delta ?? (change.raw ? null : {}),
+        override_options: change.options ?? {},
+        allow_chair_swaps: true,
+        arrival_id: change.arrivalId,
+        retired_guest_ids: [...retired],
+        prior_assignments: Object.fromEntries(
+          (latest?.guests ?? []).map(g => [g.guest_id, g.current_table_id]),
+        ),
       });
       if (id !== revision.current) return;
-      // The parser may only reveal wheelchair demand after a live RSVP.
-      // Retry the already-expanded roster once, without applying arrivals twice.
-      if (
-        res.status === "INFEASIBLE" &&
-        res.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
-      ) {
-        const arrivals = res.updated_guests;
-        const candidate = swapCandidate(arrivals, tables);
-        if (candidate !== tables && !check(arrivals, candidate).errors.length) {
-          tables = candidate;
-          res = await solveSeatingPlan({
-            event_id: event.id,
-            current_guests: arrivals,
-            current_tables: tables,
-            mode: arrivals.some((g) => g.current_table_id)
-              ? "repair"
-              : "initial",
-            raw_message: null,
-            structured_delta: {},
-            override_options: {},
-          });
-          if (id !== revision.current) return;
-        }
-      }
       if (res.status === "INFEASIBLE") {
         setFailed(res);
         setError(res.explanation);
         return;
       }
+      const tables = configured.map(t => {
+        const count = res.wheelchair_changes?.[t.table_id];
+        if (count === undefined) return t;
+        if (!t.wheelchair_accessible || count <= t.max_wheelchairs ||
+            count > (t.wheelchair_limit ?? Math.floor(t.max_slot_units / 2))) {
+          throw Error("Invalid proposed wheelchair setup at " + t.table_id);
+        }
+        return { ...t, max_wheelchairs: count };
+      });
       if (
         res.status !== "FEASIBLE" ||
         !res.verified ||
         !res.metrics ||
-        !res.updated_guests.length ||
+        res.metrics.total_guests !== res.updated_guests.length ||
+        (!res.updated_guests.length && !change.delta?.remove_guest_ids && !change.raw) ||
         res.updated_guests.some((g) => !g.current_table_id) ||
-        check(res.updated_guests, tables).errors.length
+        (res.updated_guests.length > 0 && check(res.updated_guests, tables).errors.length)
       )
         throw Error(
           "Could not verify this plan. Review guest rules and retry.",
         );
       const old = new Map(latest?.guests.map((g) => [g.guest_id, g]));
+      const reasons = new Map(res.moved_guests.map(m => [m.guest_id, m.reason]));
       const moves = res.updated_guests
         .filter(
           (g) => old.get(g.guest_id)?.current_table_id !== g.current_table_id,
@@ -208,14 +213,11 @@ export function Workspace({
           name: g.name,
           from_table_id: old.get(g.guest_id)?.current_table_id ?? null,
           to_table_id: g.current_table_id!,
-          reason:
-            res.moved_guests.find((m) => m.guest_id === g.guest_id)?.reason ??
-            "",
+          reason: reasons.get(g.guest_id) ?? "",
         }));
+      const seated = new Set(res.updated_guests.map(g => g.guest_id));
       const removed = (latest?.guests ?? [])
-        .filter(
-          (g) => !res.updated_guests.some((x) => x.guest_id === g.guest_id),
-        )
+        .filter(g => !seated.has(g.guest_id))
         .map((g) => g.name + " · " + g.guest_id);
       verifiedRevision.current = id;
       const plan: Plan = {
@@ -392,6 +394,11 @@ export function Workspace({
                 <h3>Infeasible · {failed.infeasible_details?.bottleneck}</h3>
               )}
               {error}
+              {error.includes("This RSVP is already") && (
+                <button disabled={!!busy} onClick={() =>
+                  solve({ ...last, arrivalId: crypto.randomUUID() })
+                }>Preview as a separate arrival</button>
+              )}
               {failed?.infeasible_details?.options
                 .filter(
                   (o) =>

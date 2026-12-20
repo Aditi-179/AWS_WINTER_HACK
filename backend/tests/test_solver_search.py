@@ -98,16 +98,18 @@ def test_small_hall_against_exhaustive_oracle(mode, distance, units):
         if not verify(tables, seated, prior).ok:
             continue
         a, b, c, d, e = placement
-        value = 150 * ((a == b) + (b == c))
+        value = 150 * (3 - len({a, b, c}))
         value += 25 * (tables[a].warmth_score + tables[d].warmth_score)
         value -= 400 * (d == 2)
         if mode == "repair":
             value += 600 * ((a == 0) + (e == 2)) + 180 * (b == 1)
-        scores.append(value)
+        moves = (a != 0) + (b != 1) + (e != 2) if mode == "repair" else 0
+        scores.append((-moves, value))
     result = solver.solve(SolveRequest(tables=tables, guests=guests, mode=mode))
     assert result.verified == bool(scores)
     if scores:
-        assert result.metrics.happiness_score == max(scores)
+        moves = result.metrics.moved_existing_count if mode == "repair" else 0
+        assert (-moves, result.metrics.happiness_score) == max(scores)
     core = solver._recover(guests, tables, mode, perf_counter() + 2)
     assert (core is not None) == bool(scores)
 

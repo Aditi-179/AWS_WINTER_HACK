@@ -76,6 +76,21 @@ const tables = [
   },
 ];
 
+test("local wheelchair demand respects venue ceilings even when total spaces match", () => {
+  const hall = ["T1", "T2"].map(table_id => ({
+    ...tables[0], table_id, max_slot_units: 6,
+  }));
+  const { guests } = parseRoster(
+    header + ",needs_wheelchair,is_pinned,current_table_id\nA,Ria,F,true,true,T1\nB,Uma,F,true,true,T1",
+    [], false,
+  );
+  assert.equal(swapCandidate(guests, hall)[0].max_wheelchairs, 2);
+  assert.deepEqual(reviewSetup(guests, hall).errors, []);
+  const capped = hall.map(t => ({ ...t, wheelchair_limit: 1 }));
+  assert.ok(reviewSetup(guests, capped).errors.length);
+  assert.equal(swapCandidate(guests, capped), capped);
+});
+
 test("Unicode, quoted fields, forward references and partial merges", () => {
   const { guests } = parseRoster(
     header +

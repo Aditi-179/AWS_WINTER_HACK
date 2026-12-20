@@ -10,6 +10,11 @@ import base64
 import json
 from typing import Any
 
+try:
+    from snapshots import pack, unpack
+except ImportError:
+    from workflow.python.snapshots import pack, unpack
+
 try:  # Docker Lambda layout (solver_lambda contents copied to /var/task)
     from .data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from .models import SolveRequest
@@ -94,25 +99,30 @@ def _build_initial_event_state(num_tables: int = 44, num_guests: int = 400) -> d
 def _workflow_output(request: SolveRequest, result: dict[str, Any]) -> dict[str, Any]:
     """Keep only the previous assignments and pin targets needed by the explainer."""
     if result["status"] != "FEASIBLE":
-        return {"solver_result": result}
-    prior = {g.guest_id: g.current_table_id for g in request.current_guests}
+        return {"solver_result": pack(result, status=result["status"])}
+    prior = request.prior_assignments
+    if prior is None:
+        prior = {g.guest_id: g.current_table_id for g in request.current_guests}
     pins = {g.guest_id: g.current_table_id for g in request.current_guests if g.is_pinned}
     delta = request.structured_delta or {}
     for pin in delta.get("pin_guests") or []:
         gid = pin.get("guest_id")
-        if gid in prior:
-            pins[gid] = pin.get("table_id") or prior[gid]
+        pins[gid] = pin.get("table_id") or next(
+            (g.current_table_id for g in request.current_guests if g.guest_id == gid), None
+        )
     for gid in delta.get("unpin_guest_ids") or []:
         pins.pop(gid, None)
-    return {
+    output = {
         "request": {
             "current_tables": [t.model_dump() for t in request.current_tables],
             "override_options": request.override_options.model_dump(),
-            "prior_assignments": prior,
+            "prior_assignments": {gid: tid for gid, tid in prior.items() if tid},
+            "allow_chair_swaps": request.allow_chair_swaps,
             "pin_targets": pins,
         },
         "solver_result": result,
     }
+    return pack(output, solver_result={"status": result["status"]})
 
 
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
@@ -131,7 +141,7 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
             return _proxy_response(422, {"detail": str(exc)})
     try:
         workflow = not proxy and "workflow_request" in event
-        payload = event["workflow_request"] if workflow else _extract_payload(event)
+        payload = unpack(event["workflow_request"]) if workflow else _extract_payload(event)
         request = SolveRequest.model_validate(payload)
         response = solve(request).model_dump(mode="json")
     except TimeoutError as exc:

@@ -1,6 +1,5 @@
 "use client";
-http://localhost:3000/#hall  pleasee fix the basic ux bugs and make it optimize, make it as simple as possible for user, i don't to press enter to dymically update the count of seats base on nos. o table it should upadte as i leave the text field, then check fesiblity shoulde be orange or something  so usr will know ki i have to click to generate seating, imported file should visible unless user change etc etc,
-find all such small ux fixes and fix the UX
+
 import React, { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {

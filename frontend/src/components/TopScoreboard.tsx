@@ -44,9 +44,23 @@ export function TopScoreboard({
         <summary>Plan details & changes</summary>
         <section>
           <h3>
-            {metrics.happiness_score}% happiness ·{" "}
+            {guests.length > 0 && metrics.satisfaction_percent != null &&
+              <>{metrics.satisfaction_percent}% satisfaction ·{" "}</>}
             {metrics.stability_percent.toFixed(1)}% stability
           </h3>
+          {guests.length > 0 && metrics.family_cohesion_percent != null && (
+            <p>
+              {metrics.family_cohesion_percent}% family cohesion ·{" "}
+              {metrics.elderly_comfort_percent}% elderly comfort ·{" "}
+              {metrics.utilization_percent}% capacity used
+            </p>
+          )}
+          {metrics.satisfaction_percent != null && guests.length > 0 && (
+            <small>
+              Satisfaction combines family seating, requested relationships, warmth and
+              elderly comfort. Stability counts returning guests who kept their table.
+            </small>
+          )}
           <p>
             {metrics.uncle_conflicts} conflicts ·{" "}
             {metrics.wheelchair_violations} access violations ·{" "}

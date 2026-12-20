@@ -50,7 +50,11 @@ export function ManualFallbackModal({
     if (isLoading) return;
     if (mode !== "add") {
       if (!guest) return;
-      if (mode === "tags") {
+      if (mode === "cancel") {
+        onSubmitDelta({ remove_guest_ids: [first] });
+      } else if (mode === "wheelchair") {
+        onSubmitDelta({ update_guests: [{ guest_id: first, needs_wheelchair: !guest.needs_wheelchair }] });
+      } else if (mode === "tags") {
         onSubmitDelta({ family_tags: [{ family_id: guest.family_id,
           tags: side ? { side, branch: branch || null } : null }] });
       } else if (first !== second && guests.some(g => g.guest_id === second)) {
@@ -106,6 +110,8 @@ export function ManualFallbackModal({
         <select aria-label="Action" className={field} value={mode}
           onChange={e => { setMode(e.target.value); setFirst(""); setSecond(""); }}>
           <option value="add">Add family</option>
+          <option value="cancel">Cancel a guest’s RSVP</option>
+          <option value="wheelchair">Change wheelchair requirement</option>
           <option value="link">Manage a relationship</option>
           <option value="tags">Set wedding side and family branch</option>
         </select>
@@ -129,7 +135,11 @@ export function ManualFallbackModal({
                   </option>)}
                 </select>
               </label>
-              {mode === "tags" ? <>
+              {mode === "cancel" ? (
+                <p>Preview removing this guest. Reassign required guardians or caregivers first.</p>
+              ) : mode === "wheelchair" ? (
+                <p>{guest?.needs_wheelchair ? "Change to a regular chair." : "Request a wheelchair space."}</p>
+              ) : mode === "tags" ? <>
                 <label className="block">Wedding side
                   <select className={field} value={side} onChange={e => {
                     setSide(e.target.value as typeof side); setBranch("");
@@ -255,7 +265,7 @@ export function ManualFallbackModal({
             <button
               type="submit"
               disabled={isLoading}
-              className="rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 px-4 py-2 text-xs font-semibold text-stone-950 disabled:opacity-50 cursor-pointer"
+              className="rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 px-4 py-2 text-xs font-semibold text-[#241f1c] disabled:opacity-50 cursor-pointer"
             >
               {isLoading ? "Solving..." : mode === "link" && linked ? "Preview removal" : "Solve & Preview"}
             </button>

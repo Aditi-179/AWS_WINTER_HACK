@@ -8,12 +8,43 @@ Parameters:
     Default: amazon.nova-lite-v1:0
     Description: Amazon Bedrock model ID for Hinglish RSVP parsing
 
+Globals:
+  Function:
+    Environment:
+      Variables:
+        SNAPSHOT_BUCKET: !Ref SeatingSnapshots
+
 Resources:
+  SeatingSnapshots:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      LifecycleConfiguration:
+        Rules:
+          - Id: ExpireSeatingSnapshots
+            Status: Enabled
+            ExpirationInDays: 1
+
+  SnapshotLayer:
+    Type: AWS::Serverless::LayerVersion
+    Properties:
+      ContentUri: workflow/
+      CompatibleRuntimes: [python3.11]
+
   ParserLambda:
     Type: AWS::Serverless::Function
     Properties:
       FunctionName: baithak-parser-lambda
       CodeUri: parser_lambda/
+      Layers: [!Ref SnapshotLayer]
       Handler: handler.lambda_handler
       Runtime: python3.11
       MemorySize: 256
@@ -22,6 +53,10 @@ Resources:
         Variables:
           BEDROCK_MODEL_ID: !Ref BedrockModelId
       Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref SeatingSnapshots
+        - S3WritePolicy:
+            BucketName: !Ref SeatingSnapshots
         - Statement:
             - Effect: Allow
               Action:
@@ -34,6 +69,11 @@ Resources:
     Properties:
       FunctionName: baithak-solver-lambda
       PackageType: Image
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref SeatingSnapshots
+        - S3WritePolicy:
+            BucketName: !Ref SeatingSnapshots
       MemorySize: 2048
       Timeout: 15
       Events:
@@ -44,8 +84,8 @@ Resources:
             Path: /init
             Method: GET
     Metadata:
-      Dockerfile: Dockerfile
-      DockerContext: ./solver_lambda
+      Dockerfile: solver_lambda/Dockerfile
+      DockerContext: .
       DockerTag: python3.12-v2
 
   ExplainerLambda:
@@ -53,6 +93,12 @@ Resources:
     Properties:
       FunctionName: baithak-explainer-lambda
       CodeUri: explainer_lambda/
+      Layers: [!Ref SnapshotLayer]
+      Policies:
+        - S3ReadPolicy:
+            BucketName: !Ref SeatingSnapshots
+        - S3WritePolicy:
+            BucketName: !Ref SeatingSnapshots
       Handler: handler.lambda_handler
       Runtime: python3.11
       MemorySize: 256
@@ -76,25 +122,33 @@ Resources:
         - LambdaInvokePolicy:
             FunctionName: !Ref ExplainerLambda
 
-  ApiGatewayStepFunctionsRole:
-    Type: AWS::IAM::Role
+  SolveGateway:
+    Type: AWS::Serverless::Function
     Properties:
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              Service: apigateway.amazonaws.com
-            Action: sts:AssumeRole
+      CodeUri: workflow/python/
+      Handler: gateway.lambda_handler
+      Runtime: python3.11
+      Timeout: 29
+      MemorySize: 512
+      Environment:
+        Variables:
+          WORKFLOW_ARN: !Ref BaithakStateMachine
       Policies:
-        - PolicyName: AllowStartSyncExecution
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - states:StartSyncExecution
-                Resource: !Ref BaithakStateMachine
+        - S3ReadPolicy:
+            BucketName: !Ref SeatingSnapshots
+        - S3WritePolicy:
+            BucketName: !Ref SeatingSnapshots
+        - Statement:
+            - Effect: Allow
+              Action: states:StartSyncExecution
+              Resource: !Ref BaithakStateMachine
+      Events:
+        SolveRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BaithakHttpApi
+            Path: /seating/solve
+            Method: POST
 
   BaithakHttpApi:
     Type: AWS::Serverless::HttpApi
@@ -109,25 +163,6 @@ Resources:
         AllowHeaders:
           - Content-Type
           - Authorization
-
-  SolveIntegration:
-    Type: AWS::ApiGatewayV2::Integration
-    Properties:
-      ApiId: !Ref BaithakHttpApi
-      IntegrationType: AWS_PROXY
-      IntegrationSubtype: StepFunctions-StartSyncExecution
-      CredentialsArn: !GetAtt ApiGatewayStepFunctionsRole.Arn
-      PayloadFormatVersion: "1.0"
-      RequestParameters:
-        StateMachineArn: !Ref BaithakStateMachine
-        Input: "$request.body"
-
-  SolveRoute:
-    Type: AWS::ApiGatewayV2::Route
-    Properties:
-      ApiId: !Ref BaithakHttpApi
-      RouteKey: "POST /seating/solve"
-      Target: !Sub "integrations/${SolveIntegration}"
 
 Outputs:
   ApiUrl:

@@ -50,7 +50,7 @@ export function DraftEditor({
   const invalid = !Number.isInteger(n) || n < 4 || n > 80;
   const dirty = n !== tables.length;
   const blocked = dirty || loading || pending;
-  const { errors, warnings } = useMemo(
+  const { errors, warnings, canFindAlternatives: alternatives } = useMemo(
     () => reviewSetup(guests, tables),
     [guests, tables],
   );
@@ -59,6 +59,7 @@ export function DraftEditor({
     (t) => t.max_slot_units === tables[0].max_slot_units,
   );
   const ready = checked === draft && !blocked && !errors.length;
+  const canFindAlternatives = checked === draft && !blocked && alternatives;
   const obsolete = (g: Guest) =>
     !!g.current_table_id &&
     !tables.some((t) => t.table_id === g.current_table_id);
@@ -85,6 +86,7 @@ export function DraftEditor({
             old?.max_slot_units ??
             (common ? current.tables[0].max_slot_units : t.max_slot_units),
           max_wheelchairs: old?.max_wheelchairs ?? t.max_wheelchairs,
+          wheelchair_limit: old?.wheelchair_limit ?? t.wheelchair_limit,
           wheelchair_accessible:
             old?.wheelchair_accessible ?? t.wheelchair_accessible,
         };
@@ -193,6 +195,10 @@ export function DraftEditor({
           )}
           <details>
             <summary>Adjust individual tables and accessibility</summary>
+            <small>
+              Set a venue limit to cap wheelchair swaps. Leave it blank to review
+              extra positions on accessible tables before approval.
+            </small>
             <div className="scroll">
               {tables.map((t) => (
                 <div key={t.table_id} className="line">
@@ -231,6 +237,23 @@ export function DraftEditor({
                       />
                     </label>
                   ))}
+                  <label>
+                    Venue limit
+                    <input
+                      aria-label={t.table_id + " venue wheelchair limit"}
+                      type="number"
+                      min={t.max_wheelchairs}
+                      max={Math.floor(t.max_slot_units / 2)}
+                      placeholder="Review"
+                      value={t.wheelchair_limit ?? ""}
+                      onChange={(e) => {
+                        const limit = e.target.value;
+                        setTables(tables.map((x) => x === t ? {
+                          ...x, wheelchair_limit: limit === "" ? null : Number(limit),
+                        } : x));
+                      }}
+                    />
+                  </label>
                 </div>
               ))}
             </div>
@@ -377,6 +400,8 @@ export function DraftEditor({
                 ? "Update the table count"
                 : !guests.length
                   ? "Add guests to get started"
+                  : canFindAlternatives
+                    ? "Check for a venue conversion"
                   : ready
                     ? "Ready to optimize"
                     : checked === draft
@@ -390,7 +415,7 @@ export function DraftEditor({
                 ? units(guests) +
                   " of " +
                   capacity(tables) +
-                  " units needed ? " +
+                  " units needed · " +
                   (units(guests) > capacity(tables)
                     ? units(guests) - capacity(tables) + " short"
                     : setup.vacant + " spare")
@@ -415,12 +440,12 @@ export function DraftEditor({
             Check Feasibility
           </button>{" "}
           <button
-            className={ready ? "primary" : ""}
-            disabled={!ready}
+            className={ready || canFindAlternatives ? "primary" : ""}
+            disabled={!ready && !canFindAlternatives}
             onClick={generate}
           >
             <Sparkles size={16} />
-            Generate Seating
+            {canFindAlternatives ? "Find alternatives" : "Generate Seating"}
           </button>
         </div>
       </div>

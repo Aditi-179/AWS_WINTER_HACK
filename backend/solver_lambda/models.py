@@ -12,16 +12,30 @@ STANDARD_SEAT_UNITS = 1
 class Table(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    table_id: str
+    table_id: str = Field(min_length=1, pattern=r"^\S.*$")
     label: str
     x: int
     y: int
-    max_slot_units: int = 10
-    warmth_score: float = 0.0
-    draught_risk: float = 0.0
+    max_slot_units: int = Field(default=10, ge=1)
+    warmth_score: float = Field(default=0.0, ge=0, le=10)
+    draught_risk: float = Field(default=0.0, ge=0, le=1)
     wheelchair_accessible: bool = False
-    max_wheelchairs: int = 0
+    max_wheelchairs: int = Field(default=0, ge=0)
+    # Optional venue ceiling, distinct from the currently configured spaces.
+    wheelchair_limit: Optional[int] = Field(default=None, ge=0)
     zone: str = "neutral"
+
+    @model_validator(mode="after")
+    def check_space(self) -> "Table":
+        if self.max_wheelchairs and not self.wheelchair_accessible:
+            raise ValueError(f"{self.table_id} needs an accessible route for wheelchair positions")
+        if self.max_wheelchairs * 2 > self.max_slot_units:
+            raise ValueError(f"{self.table_id} needs two units per wheelchair")
+        if self.wheelchair_limit is not None and not (
+            self.max_wheelchairs <= self.wheelchair_limit <= self.max_slot_units // 2
+        ):
+            raise ValueError(f"Invalid wheelchair ceiling at {self.table_id}")
+        return self
 
 
 Relationship = Literal["spouse", "parent_child", "sibling", "cousin", "guardian", "caregiver"]
@@ -47,6 +61,7 @@ class Guest(BaseModel):
     is_pinned: bool = False
     avoid_guest_ids: list[str] = Field(default_factory=list)
     current_table_id: Optional[str] = None
+    arrival_id: Optional[str] = None
 
     relationships: dict[Relationship, list[str]] = Field(default_factory=dict)
     family_tags: Optional[FamilyTags] = None
@@ -55,7 +70,7 @@ class Guest(BaseModel):
     def _compact(self, handler):
         # Preserve the legacy wire format and Step Functions payload budget.
         data = handler(self)
-        for key in ("relationships", "family_tags"):
+        for key in ("relationships", "family_tags", "arrival_id"):
             if not data.get(key):
                 data.pop(key, None)
         return data
@@ -72,7 +87,7 @@ class Guest(BaseModel):
 
 
 class OverrideOptions(BaseModel):
-    model_config = ConfigDict(extra="ignore")
+    model_config = ConfigDict(extra="forbid")
 
     convert_tables_for_wheelchair: list[str] = Field(default_factory=list)
     double_wheelchair_tables: list[str] = Field(default_factory=list)
@@ -92,6 +107,11 @@ class SolveRequest(BaseModel):
         validation_alias=AliasChoices("current_guests", "guests")
     )
     override_options: OverrideOptions = Field(default_factory=OverrideOptions)
+    allow_chair_swaps: bool = False
+    retired_guest_ids: list[str] = Field(default_factory=list)
+    arrival_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
+    # The last approved seats can differ from the draft's manually edited pins.
+    prior_assignments: Optional[dict[str, Optional[str]]] = None
 
 
 class MovedGuest(BaseModel):
@@ -105,6 +125,10 @@ class MovedGuest(BaseModel):
 class Metrics(BaseModel):
     total_guests: int
     happiness_score: int
+    satisfaction_percent: float
+    family_cohesion_percent: float
+    elderly_comfort_percent: float
+    utilization_percent: float
     stability_percent: float
     moved_existing_count: int
     uncle_conflicts: int
@@ -132,6 +156,8 @@ class SolveResponse(BaseModel):
     solve_time_ms: int
     metrics: Optional[Metrics] = None
     updated_guests: list[Guest] = Field(default_factory=list)
+    wheelchair_changes: dict[str, int] = Field(default_factory=dict)
+    new_guest_count: int = 0
     moved_guests: list[MovedGuest] = Field(default_factory=list)
     explanation: str = ""
     infeasible_details: Optional[InfeasibleDetails] = None

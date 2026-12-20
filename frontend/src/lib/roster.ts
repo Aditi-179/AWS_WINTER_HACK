@@ -80,6 +80,10 @@ export function parseRoster(text: string, previous: Guest[], merge: boolean) {
     if (seen.has(guest_id)) fail("Duplicate ID " + guest_id);
     seen.add(guest_id);
     const g = merge ? old.get(guest_id) : undefined;
+    if (g && g.name !== name && previous.some((other) =>
+      other.relationships?.guardian?.includes(guest_id) ||
+      other.relationships?.caregiver?.includes(guest_id)
+    )) fail("Confirm the guardian or caregiver identity before changing their name.");
     function flag(
       k:
         | "is_elderly"
@@ -117,6 +121,7 @@ export function parseRoster(text: string, previous: Guest[], merge: boolean) {
     const wc = flag("needs_wheelchair");
     return {
       guest_id,
+      arrival_id: old.get(guest_id)?.arrival_id,
       name,
       family_id,
       relationships,
@@ -166,7 +171,7 @@ export const chairs = (guests: Guest[]) =>
 // table. Never increase total units, move a pin or invent an accessible route.
 export function swapCandidate(guests: Guest[], tables: Table[]) {
   let missing = chairs(guests) - spaces(tables);
-  if (missing <= 0 || units(guests) > capacity(tables)) return tables;
+  if (units(guests) > capacity(tables)) return tables;
   const candidates = tables
     .filter((t) => t.wheelchair_accessible)
     .map((t) => {
@@ -175,7 +180,8 @@ export function swapCandidate(guests: Guest[], tables: Table[]) {
       const fixedChairs = pinned.length - chairs(pinned);
       return {
         table: t,
-        limit: Math.floor((t.max_slot_units - fixedChairs) / 2),
+        limit: Math.min(t.wheelchair_limit ?? Infinity,
+          Math.floor((t.max_slot_units - fixedChairs) / 2)),
         pinned: chairs(pinned),
         free: t.max_slot_units - units(seated),
         count: t.max_wheelchairs,
@@ -184,7 +190,7 @@ export function swapCandidate(guests: Guest[], tables: Table[]) {
   // Cover pinned arrivals first, then prefer tables with vacant chairs.
   for (const c of candidates) {
     const needed = Math.max(0, c.pinned - c.count);
-    if (needed > missing || c.pinned > c.limit) return tables;
+    if (c.pinned > c.limit) return tables;
     c.count += needed;
     missing -= needed;
   }
@@ -206,15 +212,27 @@ export function swapCandidate(guests: Guest[], tables: Table[]) {
 }
 
 export function reviewSetup(guests: Guest[], tables: Table[]) {
+  if (tables.some(t => !validCapacity(t))) {
+    return { ...check(guests, tables), canFindAlternatives: false };
+  }
   const candidate = swapCandidate(guests, tables);
-  const result = check(guests, candidate);
+  // Feasibility checks use the potential layout. The server chooses the
+  // actual tables and the organizer must confirm each proposed change.
+  const potential = tables.map(t => t.wheelchair_accessible ? {
+    ...t, max_wheelchairs: t.wheelchair_limit ?? Math.floor(t.max_slot_units / 2),
+  } : t);
+  const result = check(guests, potential);
   if (candidate !== tables && !result.errors.length) {
     const extra = spaces(candidate) - spaces(tables);
     result.warnings.push(
       `Swap available. Remove ${extra * 2} regular chairs for ${extra} more wheelchair spaces. You’ll review the tables before accepting.`,
     );
   }
-  return result;
+  const canFindAlternatives = chairs(guests) > spaces(potential) &&
+    units(guests) <= capacity(tables) &&
+    tables.some(t => !t.wheelchair_accessible && t.max_slot_units >= 4 &&
+      t.wheelchair_limit !== 0);
+  return { ...result, canFindAlternatives };
 }
 
 export function setupChanges(
@@ -258,6 +276,14 @@ export function tablePlaces(table: Table, guests: Guest[]) {
     places.push({ angle: unit * step });
   return places;
 }
+function validCapacity(t: Table) {
+  return Number.isInteger(t.max_slot_units) && t.max_slot_units >= 1 && t.max_slot_units <= 20 &&
+    Number.isInteger(t.max_wheelchairs) && t.max_wheelchairs >= 0 &&
+    t.max_wheelchairs * 2 <= t.max_slot_units &&
+    (t.wheelchair_limit == null || (Number.isInteger(t.wheelchair_limit) &&
+      t.wheelchair_limit >= t.max_wheelchairs && t.wheelchair_limit * 2 <= t.max_slot_units));
+}
+
 export function check(guests: Guest[], tables: Table[]) {
   const errors: string[] = [],
     warnings: string[] = [];
@@ -267,15 +293,7 @@ export function check(guests: Guest[], tables: Table[]) {
   if (byId.size !== guests.length || hall.size !== tables.length)
     errors.push("Guest and table IDs must be unique.");
   for (const t of tables)
-    if (
-      !t.table_id ||
-      !Number.isInteger(t.max_slot_units) ||
-      t.max_slot_units > 20 ||
-      t.max_slot_units < 1 ||
-      !Number.isInteger(t.max_wheelchairs) ||
-      t.max_wheelchairs < 0 ||
-      t.max_wheelchairs * 2 > t.max_slot_units
-    )
+    if (!t.table_id || !validCapacity(t))
       errors.push(
         t.table_id +
           " needs 1–20 seat units and two units per wheelchair position.",
@@ -377,6 +395,16 @@ export function check(guests: Guest[], tables: Table[]) {
         t.table_id +
           " exceeds pinned capacity. Release a pin or increase capacity.",
       );
+  const remainingAccess = tables.reduce((total, table) => {
+    const fixed = loads.get(table) ?? [];
+    const free = Math.max(0, table.max_slot_units - units(fixed));
+    const available = Math.max(0, spaces([table]) - chairs(fixed));
+    return total + Math.min(available, Math.floor(free / 2));
+  }, 0);
+  if (chairs(guests.filter(g => !pinned.has(g.guest_id))) > remainingAccess &&
+      chairs(guests) <= spaces(tables)) {
+    errors.push("Pinned guests leave too few pairs of free units at accessible tables.");
+  }
   for (const g of guests)
     for (const id of g.avoid_guest_ids) {
       const a = pinned.get(g.guest_id),

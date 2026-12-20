@@ -69,7 +69,7 @@ export function CopilotSidebar({
               Planner Copilot
             </h2>
             <p className="text-[11px] text-stone-400">
-              Hinglish RSVP &amp; OR-Tools Repair
+              RSVPs, cancellations and seating changes
             </p>
           </div>
         </div>
@@ -119,6 +119,10 @@ export function CopilotSidebar({
         >
           Ask Copilot (English / Hinglish)
         </label>
+        <p className="mb-2 text-xs text-stone-300">
+          Try “remove G012”, “move G007 to T3”, “G008 needs a wheelchair”
+          or “How many seats are free?”
+        </p>
         <div className="flex gap-2">
           <input
             id="hinglish-input"
