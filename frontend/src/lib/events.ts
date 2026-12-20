@@ -1,5 +1,7 @@
 import type { EventState, Metrics, MovedGuest } from "@/types/seating";
 export type Plan = EventState & {
+  verification?: { solveMs: number; requestMs: number };
+  scenario?: string;
   importName?: string;
   approvedAt: number | null;
   source: number | null;

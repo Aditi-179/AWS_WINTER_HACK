@@ -55,6 +55,7 @@ export interface VenueRect {
 }
 
 export interface VenueMetadata {
+  climate?: Record<string, number>;
   stage: VenueRect;
   heaters: VenuePoint[];
   doors: VenuePoint[];
@@ -112,6 +113,7 @@ export interface SolveRequest {
   current_guests: Guest[];
   override_options: OverrideOptions;
   allow_chair_swaps?: boolean;
+  prioritize_comfort?: boolean;
   arrival_id?: string;
   retired_guest_ids?: string[];
   prior_assignments?: Record<string, string | null>;

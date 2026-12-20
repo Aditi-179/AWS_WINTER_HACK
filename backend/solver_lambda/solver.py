@@ -383,8 +383,15 @@ def _soft_score(guest: Guest, table: Table, mode: str) -> int:
         score += int(table.warmth_score * weight)
     if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
         score -= int(table.draught_risk * 500)
+    # Weather repairs can outweigh the cost of moving a guest and companion.
+    # Keep comfort soft so pins, accessibility and separation always win.
+    if mode == "weather":
+        if guest.is_elderly and table.draught_risk > ELDERLY_DRAUGHT_THRESHOLD:
+            score -= 4000
+        if guest.prefers_warmth:
+            score -= round(max(0, 7.5 - table.warmth_score) * (350 if guest.is_elderly else 160))
     if (
-        mode == "repair"
+        mode in ("repair", "weather")
         and not guest.is_pinned
         and guest.current_table_id == table.table_id
     ):
@@ -499,7 +506,7 @@ def _greedy_assignment(
         return sum(w for j, w in affinity[i] if assignment.get(j) == t)
 
     # Repair mode, step 2: keep every other existing guest where they are.
-    if mode == "repair":
+    if mode in ("repair", "weather"):
         for gi in range(len(guests)):
             guest = guests[gi]
             if gi in assignment or not guest.current_table_id:
@@ -511,7 +518,7 @@ def _greedy_assignment(
     # Repair mode, step 3: reserve accessible room for newly arrived
     # wheelchair guests. Evicting a flexible guest is preferable to splitting
     # a family or using a non-accessible table.
-    if mode == "repair":
+    if mode in ("repair", "weather"):
         pending_wheelchairs = [
             gi
             for gi, g in enumerate(guests)
@@ -1304,20 +1311,47 @@ def _bring_families_closer(guests, tables, assignment, deadline):
     return {i: positions[t] for i, t in assignment.items()}
 
 
+def _weather_locks(guests: list[Guest], tables: list[Table]) -> set[str]:
+    """Leave room for swaps at comfortable tables without freeing the entire hall."""
+    by_id = {t.table_id: t for t in tables}
+    unlocked = set()
+    donors = {}
+    for g in guests:
+        t = by_id.get(g.current_table_id)
+        if not t or g.is_pinned:
+            continue
+        windy = t.draught_risk > ELDERLY_DRAUGHT_THRESHOLD
+        if (g.is_elderly and windy) or (g.prefers_warmth and t.warmth_score < 7.5):
+            unlocked.add(g.guest_id)
+        elif not windy and g.is_flexible and not g.is_elderly and not g.needs_wheelchair:
+            donors.setdefault(t.table_id, g.guest_id)
+    # Limit the extra search dimensions, preferring the warmest destinations.
+    for tid in sorted(donors, key=lambda tid: -by_id[tid].warmth_score)[:8]:
+        unlocked.add(donors[tid])
+    for group in _companions(guests):
+        if any(guests[i].guest_id in unlocked for i in group):
+            unlocked.update(guests[i].guest_id for i in group)
+    return {g.guest_id for g in guests if g.current_table_id and g.guest_id not in unlocked}
+
+
+def _objective(request: SolveRequest) -> str:
+    return "weather" if request.mode == "repair" and request.prioritize_comfort else request.mode
+
+
 def _search(guests: list[Guest], tables: list[Table], request: SolveRequest,
             deadline: float) -> Optional[dict[int, int]]:
     started = time.perf_counter()
-    mode = request.mode
+    mode = _objective(request)
     prior = {g.guest_id: g.current_table_id for g in guests}
     stable = {gid for gid, tid in prior.items() if tid}
     arrivals = len(stable) < len(guests)
     small = len(guests) * len(tables) <= SMALL_MODEL_LIMIT
-    live = mode == "repair" and bool(stable)
+    live = request.mode == "repair" and bool(stable)
     delta = request.structured_delta or {}
     protect_seats = live and (arrivals or bool(delta.get("remove_guest_ids"))
                               or bool(delta.get("pin_guests")) or bool(delta.get("avoid_pairs"))
                               or any("needs_wheelchair" in edit for edit in delta.get("update_guests", [])))
-    hint = _greedy_assignment(guests, tables, mode)
+    hint = _greedy_assignment(guests, tables, request.mode)
     candidates = [hint] if hint is not None else []
 
     def movements(plan):
@@ -1343,19 +1377,20 @@ def _search(guests: list[Guest], tables: list[Table], request: SolveRequest,
         improve(set(), 0.75)
     elif live:
         if not protect_seats or not any(movements(plan) == 0 for plan in candidates):
-            locked = _local_repair_locked_guests(guests, tables, request.override_options)
+            locked = (_weather_locks(guests, tables) if mode == "weather" else
+                      _local_repair_locked_guests(guests, tables, request.override_options))
             if hint is not None:
                 locked = {g.guest_id for i, g in enumerate(guests)
                           if g.guest_id in locked and tables[hint[i]].table_id == g.current_table_id}
-            local = improve(locked, REPAIR_SECONDS)
-            if local is None or movements(local):
+            local = improve(locked, 1.4 if mode == "weather" else REPAIR_SECONDS)
+            if local is None or (mode != "weather" and movements(local)):
                 # Broaden the neighborhood around affected tables and relatives.
                 affected = {g.current_table_id for g in guests if g.guest_id not in locked}
                 affected_families = {g.family_id for g in guests if g.guest_id not in locked}
                 broader = {g.guest_id for g in guests if g.guest_id in locked
                            and g.current_table_id not in affected and g.family_id not in affected_families}
                 if broader != locked:
-                    improve(broader, 0.45)
+                    improve(broader, 1.8 if mode == "weather" else 0.45)
     elif hint is not None and time.perf_counter() < deadline:
         polished = _sa_polish_initial(guests, tables, hint, min(0.15, deadline - time.perf_counter()))
         candidates.insert(0, _match_tables(guests, tables, polished))
@@ -1517,7 +1552,7 @@ def solve(request: SolveRequest) -> SolveResponse:
     chosen_updated, chosen_moved, chosen_stability, chosen_moved_count = _materialise(
         guests, tables, assignment, prior
     )
-    chosen_score = _score_assignment(guests, tables, assignment, request.mode)
+    chosen_score = _score_assignment(guests, tables, assignment, _objective(request))
 
     # Independent verifier: raises if any hard constraint is broken.
     assert_valid(tables, chosen_updated, original_assignments)
@@ -1626,4 +1661,6 @@ def _move_reason(
     if (guest.is_elderly and previous and previous.draught_risk > ELDERLY_DRAUGHT_THRESHOLD
             and current.draught_risk <= ELDERLY_DRAUGHT_THRESHOLD):
         return "Moved away from a draught"
+    if guest.prefers_warmth and previous and current.warmth_score > previous.warmth_score:
+        return "Moved to a warmer table"
     return "Reassigned in the verified seating plan"

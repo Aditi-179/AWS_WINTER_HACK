@@ -710,3 +710,53 @@ dialog input {
   .table-inspector {top:auto;bottom:10px;max-height:74%;width:calc(100% - 24px)}
   .table-inspector > div:first-child {position:static}
 }
+
+.scenario-tabs, .scenario-actions, .verification-strip, .scenario-result {
+  display:flex;align-items:center;flex-wrap:wrap;gap:8px;
+}
+.scenario-tabs {gap:3px;padding:3px;border:1px solid #fffdf559;border-radius:8px}
+.workspace .scenario-tabs button {border:0;min-height:34px;background:transparent;color:var(--surface)}
+.workspace .scenario-tabs button:is(:hover,[aria-pressed=true]) {color:var(--wine);background:var(--surface)}
+.scenario-tabs button:focus-visible {outline-color:var(--gold)}
+.scenario-grid {
+  display:grid;grid-template-columns:340px minmax(0,1fr);background:var(--surface);
+  border:1px solid var(--line);box-shadow:var(--shadow);border-radius:9px;
+}
+.scenario-grid .plan-map {min-width:0;border-radius:8px}
+.scenario-grid .map-strip {flex-wrap:wrap;padding:10px}
+.scenario-grid .map-key {flex-wrap:wrap;gap:5px 10px}
+.desk .scenario-controls {padding:20px;min-width:0;border-right:1px solid var(--line)}
+.workspace .desk fieldset.scenario-controls > h2 {font-size:29px;margin:6px 0}
+.scenario-grid button[aria-pressed=true]:not(.scenario-actions button) {background:var(--wine);color:var(--surface)}
+.scenario-grid .map-tools button {padding:6px 10px}
+.scenario-controls p {font-size:13px;line-height:1.5}
+.scenario-actions button {font-size:13px;padding:6px 10px}
+.scenario-actions button[aria-pressed=true] {background:var(--paper);color:var(--wine)}
+.desk .scenario-controls label {
+  display:grid;align-items:center;grid-template-columns:84px 1fr 44px;
+  gap:6px;margin:0;font-size:13px;color:var(--ink);
+}
+.scenario-controls label b {text-align:right}
+.desk .scenario-controls input[type=range] {
+  width:100%;min-width:0;min-height:32px;padding:0;accent-color:var(--wine);cursor:pointer;
+}
+.scenario-impact {margin:12px 0;padding:12px;background:var(--paper);border-radius:6px;font-size:13px}
+.scenario-impact p {display:flex;justify-content:space-between;margin:5px 0}
+.scenario-impact small {font-size:12px;color:var(--muted)}
+.desk .scenario-controls .primary {width:100%;justify-content:center}
+.verification-strip, .scenario-result {gap:5px 16px;font-size:13px;width:100%;line-height:1.5}
+.verification-strip {order:1;border-top:1px solid var(--line);padding-top:7px}
+.verification-strip :is(strong,span) {display:inline-flex;align-items:center;gap:5px}
+.verification-strip strong {color:var(--success)}
+.verification-strip .comfort-warning {color:var(--wine);background:var(--error-bg);font-weight:700;padding:2px 6px}
+.scenario-result {order:2;background:var(--paper);border-left:3px solid var(--gold);padding:6px 10px}
+.seat-evidence summary {cursor:pointer;color:var(--wine);font-weight:600;padding:6px 0}
+.seat-evidence[open] {padding:0 8px 8px;background:var(--paper)}
+.seat-evidence label {display:block;margin-top:10px}
+.seat-evidence select {width:100%;padding:8px;margin-top:4px;background:var(--surface);border:1px solid var(--rule)}
+@media (max-width:960px) {
+  .scenario-grid {grid-template-columns:minmax(0,1fr)}
+  .desk .scenario-controls {border-right:0;border-bottom:1px solid var(--line)}
+  .scenario-grid .plan-map {min-height:560px}
+  .verification-strip,.scenario-result {font-size:12px;gap:4px 10px}
+}

@@ -108,6 +108,7 @@ class SolveRequest(BaseModel):
     )
     override_options: OverrideOptions = Field(default_factory=OverrideOptions)
     allow_chair_swaps: bool = False
+    prioritize_comfort: bool = False
     retired_guest_ids: list[str] = Field(default_factory=list)
     arrival_id: Optional[str] = Field(default=None, min_length=1, max_length=100)
     # The last approved seats can differ from the draft's manually edited pins.

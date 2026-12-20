@@ -25,6 +25,27 @@ def table(i, x, units=3, wheels=0, warmth=0):
                  warmth_score=warmth)
 
 
+def test_weather_repair_prioritizes_comfort_but_keeps_pins_and_caregivers():
+    tables = [table(1, 0), table(2, 400, warmth=9)]
+    tables[0].draught_risk = 0.8
+    guests = [
+        guest("Gran", current_table_id="1", is_elderly=True, relationships={"caregiver": ["A"]}),
+        guest("A", current_table_id="1"),
+        guest("Pinned", current_table_id="1", is_pinned=True, is_elderly=True),
+    ]
+    result = solver.solve(SolveRequest(mode="repair", tables=tables, guests=guests, prioritize_comfort=True))
+    assert result.verified and result.metrics.elderly_in_draught == 1
+    assert [g.current_table_id for g in result.updated_guests] == ["2", "2", "1"]
+
+
+def test_heater_failure_only_changes_the_weather_objective():
+    request = SolveRequest(mode="repair", tables=[table(1, 0), table(2, 400, warmth=9)],
+                           guests=[guest("A", current_table_id="1", prefers_warmth=True)])
+    assert solver.solve(request).updated_guests[0].current_table_id == "1"
+    request.prioritize_comfort = True
+    assert solver.solve(request).updated_guests[0].current_table_id == "2"
+
+
 def test_unused_wheelchair_positions_can_be_filled_and_restored():
     tables = [table(i, i * 300, units=10, wheels=1) for i in range(5)]
     guests = [guest(str(i), needs_wheelchair=i < 2) for i in range(48)]

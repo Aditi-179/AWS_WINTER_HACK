@@ -1,6 +1,7 @@
 import type { Plan } from "@/lib/events";
 import { capacity, units, chairs, spaces, seatingSetup } from "@/lib/roster";
 import { computeEventMetrics } from "@/lib/eventStore";
+import { ShieldCheck, Timer } from "lucide-react";
 export function TopScoreboard({
   plan,
   proposed,
@@ -43,6 +44,16 @@ export function TopScoreboard({
         <span><b>{units(guests)}/{capacity(tables)}</b> seat units</span>
         <span><b>{chairs(guests)}/{spaces(tables)}</b> wheelchair spaces</span>
       </div>
+      <div className="verification-strip" aria-label="Seating checks" role="group">
+        {plan.verification && <strong><ShieldCheck size={16} aria-hidden /> Rules verified</strong>}
+        <span>{metrics.uncle_conflicts} conflicts</span>
+        <span>{metrics.wheelchair_violations} access violations</span>
+        <span className={metrics.elderly_in_draught ? "comfort-warning" : undefined}>
+          {metrics.elderly_in_draught} older guests in draughts
+        </span>
+        <span>{metrics.moved_existing_count} existing guests moved</span>
+        {plan.verification && <span><Timer size={15} aria-hidden /> Solver {plan.verification.solveMs} ms · Round trip {plan.verification.requestMs} ms</span>}
+      </div>
       <details className="report">
         <summary>Plan details & changes</summary>
         <section aria-label="Seating summary">
@@ -72,6 +83,8 @@ export function TopScoreboard({
             {metrics.elderly_in_draught} older guests near a draught
           </p>
           <h3>Hall setup</h3>
+          {plan.scenario && <p>{plan.scenario}</p>}
+          {plan.verification && <p>The solver verified assignments, table capacity, wheelchair access and limits, pins, required companions and guest separation. Warmth and draughts are comfort preferences.</p>}
           <p>
             {setup.wheelchairs} wheelchair spaces in use · {setup.standard} regular chairs
             {" "}({setup.vacant} vacant).

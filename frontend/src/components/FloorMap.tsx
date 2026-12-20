@@ -18,10 +18,12 @@ import {
 import { OverheadDefs, OverheadSeat } from "./OverheadVenue";
 import { venueTheme as C } from "./venueTheme";
 import { ThreeFloorMap } from "@/components/ThreeFloorMap";
+import { checkMove, explainSeat, riskLimit, warmTarget } from "@/lib/climate";
 import { seatingSetup, tablePlaces } from "@/lib/roster";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
+  climatePreview?: boolean;
   tables: Table[];
   guests: Guest[];
   venue?: VenueMetadata;
@@ -33,7 +35,7 @@ const TABLE_RADIUS = 23;
 const SEAT_RING_RADIUS = TABLE_RADIUS + 9;
 const UNITS_PER_METER = 100 / 3;
 
-const DEFAULT_VENUE: VenueMetadata = {
+export const DEFAULT_VENUE: VenueMetadata = {
   stage: { x: 500, y: 40, width: 220, height: 70 },
   heaters: [
     { id: "H1", x: 200, y: 90 },
@@ -55,37 +57,46 @@ const DEFAULT_VENUE: VenueMetadata = {
 };
 
 
-function getPlacementReason(guest: Guest, table: Table): string {
-  const reasons: string[] = [];
-  if (guest.needs_wheelchair && table.wheelchair_accessible) {
-    reasons.push("Wheelchair access by the aisle · 2 seat units");
-  }
-  if (guest.is_elderly && table.draught_risk <= 0.35) {
-    reasons.push("Low risk of a cold draught");
-  }
-  if (guest.prefers_warmth && table.warmth_score >= 7.5) {
-    reasons.push("Near a heater");
-  }
-  if (guest.avoid_guest_ids.length > 0) {
-    reasons.push("Requires distance from another guest");
-  }
-  if (guest.is_pinned) {
-    reasons.push("Pinned to this table");
-  }
-  if (reasons.length === 0) {
-    reasons.push("Standard seating");
-  }
-  return reasons.join(" • ");
+function SeatExplanation({ guest, table, guests, tables, reason }: {
+  guest: Guest;
+  table: Table;
+  guests: Guest[];
+  tables: Map<string, Table>;
+  reason?: string;
+}) {
+  const [choice, setChoice] = useState("");
+  const target = tables.get(choice);
+  const blocked = target && checkMove(guest, target, guests, tables);
+  return (
+    <details className="seat-evidence">
+      <summary>Why this seat?</summary>
+      {explainSeat(guest, table, guests, tables).map((note, index) => <p key={index}>{note}</p>)}
+      {reason && <p>{reason}</p>}
+      <label>
+        Check a move for {guest.name} alone
+        <select value={choice} onChange={e => setChoice(e.target.value)}>
+          <option value="">Compare another table</option>
+          {Array.from(tables.values()).filter(t => t !== table).map(t =>
+            <option key={t.table_id} value={t.table_id}>{t.label}</option>)}
+        </select>
+      </label>
+      {target && blocked && <p role="status">
+        {blocked.length ? blocked.join(" ") : "Fits with everyone else in place."}{" "}
+        Warmth {target.warmth_score}/10 · Draught risk {Math.round(target.draught_risk * 100)}%.
+      </p>}
+    </details>
+  );
 }
 
 export function FloorMap({
+  climatePreview = false,
   tables,
   guests,
   venue = DEFAULT_VENUE,
   movedGuests,
   isPreviewMode,
 }: FloorMapProps) {
-  const [viewMode, setViewMode] = useState<"2d" | "3d">("3d");
+  const [viewMode, setViewMode] = useState<"2d" | "3d">(climatePreview ? "2d" : "3d");
   const [zoom, setZoom] = useState(1);
   const viewport = React.useRef<HTMLDivElement>(null);
   const center = React.useRef({ x: 0.5, y: 0.5 });
@@ -106,7 +117,7 @@ export function FloorMap({
   }, [zoom, viewMode]);
   const reduceMotion = useReducedMotion();
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [thermalView, setThermalView] = useState(false);
+  const [thermalView, setThermalView] = useState(climatePreview);
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
@@ -122,7 +133,7 @@ export function FloorMap({
   );
 
   const relationshipNotes = useMemo(() => {
-    const names = new Map(guests.map(g => [g.guest_id, g.name]));
+    const people = new Map(guests.map(g => [g.guest_id, g]));
     const notes = new Map<string, Set<string>>();
     function add(id: string, note: string) {
       if (!notes.has(id)) notes.set(id, new Set());
@@ -133,8 +144,9 @@ export function FloorMap({
         const label = kind.replace("_", " / ");
         const role = kind === "guardian" || kind === "caregiver" ? label + " for" : label;
         for (const id of ids) {
-          add(g.guest_id, label + " - " + (names.get(id) ?? id));
-          add(id, role + " - " + g.name);
+          const other = people.get(id);
+          add(g.guest_id, label + " · " + (other?.name ?? id) + " · " + (other?.current_table_id ?? "unseated"));
+          add(id, role + " · " + g.name + " · " + (g.current_table_id ?? "unseated"));
         }
       }
     }
@@ -336,6 +348,10 @@ export function FloorMap({
 
         {/* Legend */}
         <div className="map-key" role="group" aria-label="Guest legend">
+          {thermalView && <>
+            <span><b style={{backgroundColor:C.thermalWarm}} className="inline-block size-3 rounded-full" /> Warm</span>
+            <span><b style={{backgroundColor:C.thermalCool}} className="inline-block size-3 rounded-full" /> Draught</span>
+          </>}
           <span className="inline-flex items-center gap-1.5">
             <span style={{backgroundColor:C.guestElderly}} className="h-2.5 w-2.5 rounded-full border border-black/25" />
             Elderly
@@ -520,6 +536,7 @@ export function FloorMap({
                 cy={h.y}
                 r={thermalView ? 165 : 95}
                 fill="url(#heaterGlow)"
+                opacity={(venue.climate?.[h.id] ?? 100) / 100}
               />
               <circle
                 cx={h.x}
@@ -537,7 +554,7 @@ export function FloorMap({
                 fontSize={10}
                 fontWeight={700}
               >
-                {h.id}
+                {h.id}{venue.climate?.[h.id] === 0 && " off"}
               </text>
             </g>
           ))}
@@ -546,7 +563,7 @@ export function FloorMap({
           {venue.doors.map((d) => (
             <g key={d.id}>
               {thermalView && (
-                <circle cx={d.x} cy={d.y - 30} r={120} fill="url(#coldGlow)" />
+                <circle cx={d.x} cy={d.y - 30} r={1.2 * (venue.climate?.[d.id] ?? 100)} fill="url(#coldGlow)" />
               )}
               <rect
                 x={d.x - 42}
@@ -567,9 +584,9 @@ export function FloorMap({
                 fontWeight={700}
                 letterSpacing={1}
               >
-                COLD DOOR {d.id}
+                DOOR {d.id}
               </text>
-              {thermalView && (
+              {thermalView && venue.climate?.[d.id] !== 0 && (
                 <motion.path
                   d={`M ${d.x} 674 L ${d.x} 634 M ${d.x - 7} 644 L ${d.x} 634 L ${d.x + 7} 644`}
                   stroke={C.guestWheelchair}
@@ -592,7 +609,7 @@ export function FloorMap({
             return (
               <g key={w.id}>
                 {thermalView && (
-                  <circle cx={w.x} cy={w.y} r={105} fill="url(#coldGlow)" />
+                  <circle cx={w.x} cy={w.y} r={1.05 * (venue.climate?.[w.id] ?? 100)} fill="url(#coldGlow)" />
                 )}
                 <rect
                   x={rectX}
@@ -620,14 +637,15 @@ export function FloorMap({
 
           {overhead.settings.map(({table,guests:seated,places,seatScale})=>{
             const selected=selectedTableId===table.table_id;
-            const tint=thermalView?(table.draught_risk>=.45?C.thermalCool:table.warmth_score>=7.5?C.thermalWarm:null):null;
+            const tint=thermalView?(table.draught_risk>riskLimit?C.thermalCool:table.warmth_score>=warmTarget?C.thermalWarm:null):null;
             const used=seated.reduce((sum,g)=>sum+g.seat_units,0);
             const toggle=()=>setSelectedTableId(selected?null:table.table_id);
             return <g key={table.table_id} transform={`translate(${table.x} ${table.y}) scale(${overhead.scale})`}
               className="cursor-pointer group" role="button" tabIndex={0} aria-pressed={selected}
               aria-label={`${table.table_id}, ${used} of ${table.max_slot_units} units used`}
               onClick={toggle} onKeyDown={e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();toggle()}}}>
-              <circle r="40" fill="transparent"/>
+              <circle r="40" fill={tint ?? "transparent"} fillOpacity=".38"
+                stroke={tint ?? "none"} strokeWidth="2"/>
               <circle cx="5" cy="6" r="33" fill="url(#shade)" pointerEvents="none"/>
               <circle cy="2" r={TABLE_RADIUS} fill={C.woodSeam}/>
               <circle r={TABLE_RADIUS} fill="url(#linen)" stroke={table.wheelchair_accessible?C.teal:C.gold} strokeWidth={table.wheelchair_accessible?1.8:.8}/>
@@ -813,7 +831,8 @@ export function FloorMap({
                         </div>
                       </div>
                       <div className="mt-1 text-[10px] text-stone-400">
-                        {getPlacementReason(g, selectedTable)}
+                        <SeatExplanation guest={g} table={selectedTable} guests={guests} tables={tableMap}
+                          reason={movedGuests.find(m => m.guest_id === g.guest_id && m.from_table_id)?.reason} />
                         {g.family_tags && <p className="capitalize">{[g.family_tags.side, g.family_tags.branch].filter(Boolean).join(" / ")}</p>}
                         {Array.from(relationshipNotes.get(g.guest_id) ?? []).map(note => (
                           <p key={note} className="text-[var(--wine)]">{note}</p>
