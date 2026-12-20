@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from "react";
-import { ArrowLeft, MessagesSquare, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle } from "lucide-react";
+import { ArrowLeft, MessagesSquare, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle, Download } from "lucide-react";
 import { approve, loadEvent, type Plan } from "@/lib/events";
+import { downloadPlanExport } from "@/lib/planExport";
 import {
   layout,
   solveSeatingPlan,
@@ -43,6 +44,8 @@ export function Workspace({
   const [busy, setBusy] = useState(""),
     [error, setError] = useState(""),
     [notice, setNotice] = useState("");
+  const [exportBusy, setExportBusy] = useState<"png" | "csv" | "">("");
+  const [exportError, setExportError] = useState("");
   const [failed, setFailed] = useState<SolveResponse>(),
     [last, setLast] = useState(empty),
     [saveError, setSaveError] = useState("");
@@ -58,6 +61,19 @@ export function Workspace({
     revision = useRef(0);
   const chosen = history.find((p) => p.version === source) ?? latest;
   const map = simulation ? (compare ? latest : simulation) : view;
+  async function exportCurrent(format: "png" | "csv") {
+    if (!map || exportBusy) return;
+    setExportBusy(format);
+    setExportError("");
+    try {
+      await downloadPlanExport(map, event.name, map === simulation ? "proposed" : "approved", format);
+      setNotice(format === "png" ? "Seating image downloaded." : "Guest list downloaded.");
+    } catch (cause) {
+      setExportError(cause instanceof Error ? cause.message : "Could not export this plan.");
+    } finally {
+      setExportBusy("");
+    }
+  }
   useEffect(() => {
     function warn(e: BeforeUnloadEvent) {
       if (draft) {
@@ -87,6 +103,7 @@ export function Workspace({
     setError("");
     setNotice("");
     setSaveError("");
+    setExportError("");
     setLast(empty);
   }
   function copy(p: Plan): Draft {
@@ -378,8 +395,15 @@ export function Workspace({
               </>
             )}
             {map.importName && <span className="roster-source">Imported · {map.importName}</span>}
+            <button disabled={!!exportBusy} onClick={() => void exportCurrent("png")}>
+              <Download size={15} aria-hidden /> {exportBusy === "png" ? "Preparing image…" : "Download image"}
+            </button>
+            <button disabled={!!exportBusy} onClick={() => void exportCurrent("csv")}>
+              <Download size={15} aria-hidden /> {exportBusy === "csv" ? "Preparing list…" : "Download guest list"}
+            </button>
             <TopScoreboard plan={map} proposed={map === simulation} />
           </div>
+          {exportError && <p role="alert" className="flash">{exportError}</p>}
           <FloorMap
             key={map === simulation ? "preview" : map.version}
             tables={map.tables}

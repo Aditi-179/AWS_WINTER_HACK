@@ -18,10 +18,12 @@ except ImportError:
 try:  # Docker Lambda layout (solver_lambda contents copied to /var/task)
     from .data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from .models import SolveRequest
+    from .plan_export import PlanExportRequest, render_export
     from .solver import solve
 except ImportError:  # pragma: no cover
     from data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from models import SolveRequest
+    from plan_export import PlanExportRequest, render_export
     from solver import solve
 
 CORS_HEADERS = {
@@ -127,6 +129,17 @@ def _workflow_output(request: SolveRequest, result: dict[str, Any]) -> dict[str,
 
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     proxy = _is_proxy_event(event)
+    if proxy and str(event.get("rawPath") or event.get("path") or "").endswith("/seating/export"):
+        try:
+            plan = PlanExportRequest.model_validate(_extract_payload(event))
+            content, media_type = render_export(plan)
+            return {
+                "statusCode": 200,
+                "headers": {**CORS_HEADERS, "Content-Type": media_type},
+                "body": content,
+            }
+        except (TypeError, ValueError) as exc:
+            return _proxy_response(422, {"detail": str(exc)})
     if proxy and _is_init_request(event):
         try:
             query = event.get("queryStringParameters") or {}

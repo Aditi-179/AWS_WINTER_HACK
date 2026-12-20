@@ -5,6 +5,7 @@ Run from `backend/`:
 
 Endpoints
     GET  /init              -> initial 44 tables + 400 solved guests
+    POST /seating/export    -> CSV guest list or SVG seating image
     POST /seating/solve     -> SRS §2.4 request (raw_message allowed)
 """
 
@@ -20,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from fastapi import FastAPI, HTTPException  # noqa: E402
 from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
-from fastapi.responses import JSONResponse  # noqa: E402
+from fastapi.responses import JSONResponse, Response  # noqa: E402
 
 from solver_lambda.data_generator import (  # noqa: E402
     DOORS,
@@ -34,6 +35,7 @@ from solver_lambda.data_generator import (  # noqa: E402
     generate_tables,
 )
 from solver_lambda.models import SolveRequest, SolveResponse  # noqa: E402
+from solver_lambda.plan_export import PlanExportRequest, render_export  # noqa: E402
 from solver_lambda.solver import solve  # noqa: E402
 
 app = FastAPI(title="Baithak Local Dev API", version="1.0.0")
@@ -161,6 +163,12 @@ def solve_seating(request: SolveRequest) -> SolveResponse:
         return solve(request)
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+@app.post("/seating/export")
+def export_seating(plan: PlanExportRequest) -> Response:
+    content, media_type = render_export(plan)
+    return Response(content=content, media_type=media_type)
 
 
 if __name__ == "__main__":  # pragma: no cover

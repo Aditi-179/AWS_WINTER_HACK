@@ -83,6 +83,12 @@ Resources:
             ApiId: !Ref BaithakHttpApi
             Path: /init
             Method: GET
+        ExportRoute:
+          Type: HttpApi
+          Properties:
+            ApiId: !Ref BaithakHttpApi
+            Path: /seating/export
+            Method: POST
     Metadata:
       Dockerfile: solver_lambda/Dockerfile
       DockerContext: .
@@ -171,19 +177,3 @@ Outputs:
   StateMachineArn:
     Description: Express Step Functions State Machine ARN
     Value: !Ref BaithakStateMachine
-  
-  DynamoDBTableName:
-    Description: Baithak application database table
-    Value: !Ref BaithakDataTable
-
-  DynamoDBTableArn:
-    Description: Baithak DynamoDB table ARN
-    Value: !GetAtt BaithakDataTable.Arn
-
-  StorageBucketName:
-    Description: Baithak private S3 storage bucket
-    Value: !Ref BaithakStorageBucket
-
-  StorageBucketArn:
-    Description: Baithak S3 bucket ARN
-    Value: !GetAtt BaithakStorageBucket.Arn
