@@ -7,21 +7,24 @@ import type { ActivityStage } from "@/types/seating";
 export const DEMO_PRESETS = [
   {
     id: "verma-rsvp",
-    label: "Late Hinglish RSVP (+5, Dadi WC)",
+    label: "Add the Verma family",
     prompt: "Verma family aa rahi hai, 5 log, dadi wheelchair pe hain.",
-    badge: "Repair",
+    example: "Five guests, including one wheelchair user.",
+    badge: "Arrival",
   },
   {
     id: "uncle-feud",
-    label: "Keep Sharma & Verma Uncles Apart",
+    label: "Seat two guests apart",
     prompt: "Sharma Uncle aur Verma Uncle ko alag rakhna.",
+    example: "Keep Mr Sharma and Mr Verma apart.",
     badge: "Conflict",
   },
   {
     id: "impossible-wc",
-    label: "6 More Wheelchairs Arrived!",
+    label: "Add six guests",
     prompt: "6 more guests on wheelchairs just arrived!",
-    badge: "Impossible Test",
+    example: "All six guests need wheelchair spaces.",
+    badge: "Access",
   },
 ] as const;
 
@@ -33,9 +36,9 @@ interface CopilotSidebarProps {
 }
 
 const STEPS: Array<{ key: ActivityStage; label: string }> = [
-  { key: "reading", label: "Reading RSVP" },
-  { key: "solving", label: "Solving Seats" },
-  { key: "verifying", label: "Verifying Rules" },
+  { key: "reading", label: "Read request" },
+  { key: "solving", label: "Find seats" },
+  { key: "verifying", label: "Check rules" },
 ];
 
 export function CopilotSidebar({
@@ -57,11 +60,11 @@ export function CopilotSidebar({
   const allDone = activityStage === "ready";
 
   return (
-    <aside className="flex flex-col gap-3.5 rounded-2xl border border-amber-500/20 bg-[#0b0f19]/90 backdrop-blur-xl p-4 shadow-[0_24px_60px_rgba(0,0,0,0.55)] h-full">
+    <aside className="flex flex-col gap-5">
       {/* Header */}
       <div className="flex items-center justify-between border-b border-stone-800/80 pb-3">
         <div className="flex items-center gap-2.5">
-          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-300 shadow-[0_0_12px_rgba(245,158,11,0.15)]">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 border border-amber-400/35 text-[var(--wine)]">
             <Bot className="h-4 w-4" />
           </div>
           <div>
@@ -69,7 +72,7 @@ export function CopilotSidebar({
               Planner Copilot
             </h2>
             <p className="text-[11px] text-stone-400">
-              RSVPs, cancellations and seating changes
+              Add guests, cancel attendance or change seats.
             </p>
           </div>
         </div>
@@ -87,7 +90,7 @@ export function CopilotSidebar({
                 <div
                   className={`flex items-center gap-1 rounded-lg px-2 py-1 font-medium transition ${
                     isCurrent
-                      ? "bg-amber-500/20 text-amber-200 border border-amber-400/30"
+                      ? "bg-amber-500/20 text-[var(--wine)] border border-amber-400/30"
                       : isCompleted
                         ? "text-emerald-300"
                         : "text-stone-500"
@@ -100,7 +103,7 @@ export function CopilotSidebar({
                   ) : (
                     <span className="h-1.5 w-1.5 rounded-full bg-stone-600" />
                   )}
-                  <span className="truncate">{step.label}</span>
+                  <span className="leading-tight">{step.label}</span>
                 </div>
                 {idx < STEPS.length - 1 && (
                   <ArrowRight className="h-3 w-3 text-stone-600 shrink-0" />
@@ -117,7 +120,7 @@ export function CopilotSidebar({
           htmlFor="hinglish-input"
           className="block text-[10px] font-semibold uppercase tracking-widest text-stone-400"
         >
-          Ask Copilot (English / Hinglish)
+          What would you like to change?
         </label>
         <p className="mb-2 text-xs text-stone-300">
           Try “remove G012”, “move G007 to T3”, “G008 needs a wheelchair”
@@ -129,15 +132,15 @@ export function CopilotSidebar({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="e.g. Verma family aa rahi hai, 5 log..."
+            placeholder="Move G007 to table T3"
             disabled={isLoading}
-            className="flex-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-400 focus:outline-none disabled:opacity-50"
+            className="min-w-0 flex-1 rounded-xl border border-stone-700/80 bg-stone-950/80 px-3 py-2 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-400 focus:outline-none disabled:opacity-50"
           />
           <button
             aria-label="Send request"
             type="submit"
             disabled={isLoading || !input.trim()}
-            className="inline-flex items-center justify-center rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-300 hover:to-amber-400 px-3.5 py-2 text-xs font-semibold text-stone-950 shadow-[0_0_15px_rgba(245,158,11,0.25)] transition disabled:opacity-50 cursor-pointer"
+            className="inline-flex items-center justify-center rounded-xl primary px-3.5 py-2 text-xs font-semibold text-stone-950 transition disabled:opacity-50 cursor-pointer"
           >
             {isLoading ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -150,7 +153,7 @@ export function CopilotSidebar({
 
       {/* 3 One-Click Demo Presets */}
       <details className="space-y-1.5">
-        <summary className="cursor-pointer text-xs font-semibold text-[var(--orange-dark)]">
+        <summary className="cursor-pointer text-xs font-semibold text-[var(--wine)]">
           Try an example
         </summary>
         <div className="flex flex-col gap-1.5">
@@ -160,24 +163,24 @@ export function CopilotSidebar({
               type="button"
               disabled={isLoading}
               onClick={() => {
-                setInput(preset.prompt);
+                setInput(preset.example);
                 onSubmitPrompt(preset.prompt);
               }}
               className="group flex items-center justify-between gap-2 rounded-xl border border-stone-800/90 bg-stone-950/70 hover:border-amber-400/45 hover:bg-stone-900/90 px-3 py-2.5 text-left transition disabled:opacity-50 cursor-pointer"
             >
               <div className="min-w-0">
-                <div className="text-xs font-medium text-stone-200 group-hover:text-amber-200 truncate">
+                <div className="text-xs font-medium text-stone-200 group-hover:text-[var(--wine)]">
                   {preset.label}
                 </div>
-                <div className="text-[11px] text-stone-400 truncate mt-0.5">
-                  &ldquo;{preset.prompt}&rdquo;
+                <div className="text-[11px] text-stone-400 mt-0.5">
+                  {preset.example}
                 </div>
               </div>
               <span
                 className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
                   preset.id === "impossible-wc"
                     ? "bg-rose-500/15 text-rose-200 border border-rose-500/35"
-                    : "bg-amber-500/15 text-amber-200 border border-amber-500/35"
+                    : "bg-amber-500/15 text-[var(--wine)] border border-amber-500/35"
                 }`}
               >
                 {preset.badge}

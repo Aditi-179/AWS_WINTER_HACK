@@ -1,6 +1,6 @@
 import { useState, useRef, useLayoutEffect, useMemo, useEffect } from "react";
 import { layout } from "@/lib/eventStore";
-import { CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
+import { Pin, CheckCircle2, ClipboardCheck, Sparkles } from "lucide-react";
 import { GuestImport } from "./GuestUploadModal";
 import {
   capacity,
@@ -125,13 +125,13 @@ export function DraftEditor({
     <>
       <div className="columns">
         <section id="hall">
-          <h3>Banquet hall</h3>
+          <h3><span aria-hidden="true">01</span>Banquet hall</h3>
           <div className="hall-stats" role="status">
             <strong>
-              {invalid ? "Check table count" : n + " tables"}
+              {invalid ? "Check table count" : <><b>{n}</b> tables</>}
             </strong>
-            {total !== null && <span>{total} seat units</span>}
-            <span>{loading ? "Updating layout…" : dirty ? "Layout pending" : spaces(tables) + " wheelchair spaces"}</span>
+            {total !== null && <span><b>{total}</b> seat units</span>}
+            <span>{loading ? "Updating layout…" : dirty ? "Layout pending" : <><b>{spaces(tables)}</b> wheelchair spaces</>}</span>
           </div>
           <div className="hall-fields">
             <label>
@@ -307,7 +307,7 @@ export function DraftEditor({
                   !tables.some((t) => t.table_id === g.current_table_id),
               )}
             >
-              <summary>Assignments and pins</summary>
+              <summary>Guest assignments and pins</summary>
               <input
                 type="search"
                 aria-label="Find a guest"
@@ -316,7 +316,7 @@ export function DraftEditor({
                 onChange={(e) => setSearch(e.target.value)}
               />
               <small>Choosing a table pins the guest there.</small>
-              <div className="scroll">
+              <div className="scroll assignment-list">
                 {assignments &&
                   guests
                     .filter((g) =>
@@ -328,9 +328,12 @@ export function DraftEditor({
                     .sort((a, b) => Number(obsolete(b)) - Number(obsolete(a)))
                     .map((g) => (
                       <label key={g.guest_id}>
-                        {g.name} · {g.guest_id} {g.is_pinned ? "Pinned" : ""}{" "}
-                        {g.current_table_id}
+                        <span>
+                          {g.name} <small>{g.guest_id}</small>
+                          {g.is_pinned && <b><Pin size={13} aria-hidden /> Pinned</b>}
+                        </span>
                         <select
+                          aria-label={`Table for ${g.name} (${g.guest_id})`}
                           value={g.current_table_id ?? ""}
                           onChange={(e) =>
                             roster(
@@ -392,6 +395,7 @@ export function DraftEditor({
         />
       </div>
       <div id="feasibility" aria-live="polite">
+        {checked === draft && !!errors.length && <h3>Review your seating</h3>}
         {checked === draft && (
           <>
             {errors.map((s) => (
@@ -428,8 +432,8 @@ export function DraftEditor({
                   : ready
                     ? "Ready to generate seating"
                     : checked === draft
-                      ? "Review the issues above"
-                      : loading ? "Updating the hall…" : "Next, check feasibility"}
+                      ? "Fix the issues listed above"
+                      : loading ? "Updating the hall…" : "Check whether everyone fits"}
           </strong>
           <small>
             {pending

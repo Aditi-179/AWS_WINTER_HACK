@@ -1,183 +1,86 @@
-"use client";
-import { useEffect, useState, useRef } from "react";
-import { Flower2, Plus, CalendarDays } from "lucide-react";
-import { createEvent, loadEvent, listEvents, type Wedding } from "@/lib/events";
-import { Workspace } from "@/components/Workspace";
-import "./planner.css";
+import Link from "next/link";
+import { ArrowDown, ArrowRight, ArrowUp, ArrowUpRight, Flower2, Users, Armchair, History } from "lucide-react";
+import { HallPreview } from "@/components/HallPreview";
+import { WeddingGarden } from "@/components/WeddingGarden";
+import "./landing.css";
+
+const features = [
+  {
+    icon: Users,
+    title: "Bring families together",
+    text: "Upload your guest list, link relatives and tell Baithak who needs a caregiver or guardian at their table.",
+  },
+  {
+    icon: Armchair,
+    title: "Make room for everyone",
+    text: "Set table sizes, check wheelchair access and see whether everyone fits before you generate a plan.",
+  },
+  {
+    icon: History,
+    title: "Review every change",
+    text: "Update an RSVP, see who would move and compare the new seating with your last approved plan.",
+  },
+];
 
 export default function Home() {
-  const [events, setEvents] = useState<Wedding[]>(),
-    [selected, setSelected] = useState<Awaited<ReturnType<typeof loadEvent>>>();
-  const [error, setError] = useState(""),
-    [search, setSearch] = useState(""),
-    [busy, setBusy] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
-  async function refresh() {
-    setError("");
-    try {
-      setEvents(await listEvents());
-    } catch (e) {
-      setError(String(e));
-    }
-  }
-  useEffect(() => {
-    const timer = setTimeout(refresh, 0);
-    return () => clearTimeout(timer);
-  }, []);
-  async function open(id: string) {
-    setBusy(true);
-    setError("");
-    try {
-      setSelected(await loadEvent(id));
-    } catch (e) {
-      setError(String(e));
-    } finally {
-      setBusy(false);
-    }
-  }
-  if (selected)
-    return (
-      <Workspace
-        key={selected.event.id}
-        initial={selected}
-        back={() => {
-          setSelected(undefined);
-          setEvents(undefined);
-          setSearch("");
-          void refresh();
-        }}
-      />
-    );
-  const visible = events?.filter((w) =>
-    (w.name + " " + w.couple)
-      .toLowerCase()
-      .includes(search.trim().toLowerCase()),
-  );
   return (
-    <div className="app-shell">
+    <div className="app-shell landing" id="top">
       <header className="bar">
-        <Flower2 /> <strong className="brand">Baithak</strong>
-        <span>Saved in this browser</span>
-      </header>
-      <main className="desk">
-        <div className="line">
-          <h1>My Events</h1>
-          {events && (
-            <button
-              className="primary"
-              disabled={busy}
-              onClick={() => dialog.current?.showModal()}
-            >
-              <Plus size={16} /> Create Event
-            </button>
-          )}
+        <div className="masthead">
+          <Flower2 aria-hidden />
+          <span className="brand">Baithak</span>
+          <nav aria-label="Main">
+            <a href="#features">Features</a>
+            <a href="#preview">Hall preview</a>
+            <Link href="/events" className="events-link">My Events <ArrowUpRight size={17} aria-hidden /></Link>
+          </nav>
         </div>
-        {error && (
-          <p role="alert">
-            Could not read events. {error}{" "}
-            <button onClick={refresh}>Retry</button>
-          </p>
-        )}
-        {!events && !error && <p role="status">Reading saved events…</p>}
-        {events?.length === 0 && (
-          <section className="welcome">
-            <Flower2 size={46} />
-            <h2>Plan your first wedding</h2>
-            <p>
-              Create an event, choose a hall and bring your guest list. You can
-              review every seat before saving.
-            </p>
-          </section>
-        )}
-        {!!events?.length && (
-          <>
-            <input
-              type="search"
-              aria-label="Search events"
-              placeholder="Search by wedding or couple"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            <div className="cards">
-              {visible?.map((w) => (
-                <button
-                  className="paper"
-                  key={w.id}
-                  disabled={busy}
-                  onClick={() => open(w.id)}
-                >
-                  <strong>{w.name}</strong>
-                  {w.couple}
-                  <span>
-                    <CalendarDays size={15} />{" "}
-                    {[w.date, w.venue].filter(Boolean).join(" · ") ||
-                      "Details pending"}
-                  </span>
-                  <span>
-                    {w.guests} guests · {w.tables} tables
-                  </span>
-                  <b>
-                    {w.latest === null
-                      ? "No approved plan"
-                      : "Approved v" + w.latest}
-                  </b>
-                  <small>Updated {new Date(w.updated).toLocaleString()}</small>
-                </button>
-              ))}
+      </header>
+      <main>
+        <section className="opening spread" aria-labelledby="hero-title">
+          <div>
+            <p className="eyebrow">Wedding seating planner</p>
+            <h1 id="hero-title">A seat for<br /><em>every guest.</em></h1>
+            <p className="intro">Plan your wedding tables around family ties, guest preferences and accessibility needs. Walk through the hall in 3D before you approve the seating.</p>
+            <div className="opening-links">
+              <Link href="/events" className="start-link">Get started <ArrowRight size={19} aria-hidden /></Link>
+              <a href="#preview">See the hall <ArrowDown size={17} aria-hidden /></a>
             </div>
-            {!visible?.length && <p>No matching weddings.</p>}
-          </>
-        )}
-        <dialog
-          ref={dialog}
-          aria-label="Create event"
-          onClose={() => setError("")}
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              if (busy) return;
-              const data = new FormData(e.currentTarget);
-              const get = (k: string) => String(data.get(k)).trim();
-              if (!get("name")) return setError("Enter an event name");
-              setBusy(true);
-              try {
-                const event = await createEvent({
-                  name: get("name"),
-                  couple: get("couple"),
-                  date: get("date"),
-                  venue: get("venue"),
-                });
-                setSelected({ event, history: [] });
-                setError("");
-              } catch (e) {
-                setError(String(e));
-              } finally {
-                setBusy(false);
-              }
-            }}
-          >
-            <h2>Create Event</h2>
-            {["name", "couple", "date", "venue"].map((k) => (
-              <label key={k}>
-                {k === "name" ? "Event name" : k}
-                <input
-                  name={k}
-                  required={k === "name"}
-                  type={k === "date" ? "date" : "text"}
-                />
-              </label>
+          </div>
+          <WeddingGarden />
+        </section>
+        <section className="spread capabilities" id="features" aria-labelledby="features-title">
+          <h2 id="features-title">From guest list to seating plan</h2>
+          <div className="feature-list">
+            {features.map(({ icon: Icon, title, text }) => (
+              <article key={title}>
+                <Icon aria-hidden size={28} strokeWidth={1.5} />
+                <h3>{title}</h3>
+                <p>{text}</p>
+              </article>
             ))}
-            {error && <p role="alert">{error}</p>}
-            <button type="button" onClick={() => dialog.current?.close()}>
-              Cancel
-            </button>{" "}
-            <button className="primary" disabled={busy}>
-              Create Event
-            </button>
-          </form>
-        </dialog>
+          </div>
+        </section>
+        <section className="showcase" id="preview" aria-labelledby="preview-title">
+          <div className="spread">
+            <HallPreview />
+            <div>
+              <p className="eyebrow">Hall preview</p>
+              <h2 id="preview-title">Explore the hall in 2D and 3D.</h2>
+              <p>Check table locations and aisles from above, then switch to 3D for a guest’s view of the stage. Try both views of this sample hall.</p>
+              <Link href="/events" className="start-link">Plan your seating <ArrowRight size={18} aria-hidden /></Link>
+            </div>
+          </div>
+        </section>
       </main>
+      <footer>
+        <div className="spread">
+          <span className="brand"><Flower2 aria-hidden /> Baithak</span>
+          <p>Events and approved plans are saved in this browser.</p>
+          <Link href="/events">My Events <ArrowUpRight size={16} aria-hidden /></Link>
+          <a href="#top">Back to top <ArrowUp size={16} aria-hidden /></a>
+        </div>
+      </footer>
     </div>
   );
 }

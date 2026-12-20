@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from "react";
+import { ArrowLeft, MessagesSquare, Users, History, CheckCircle2, LoaderCircle, Armchair, AlertCircle } from "lucide-react";
 import { approve, loadEvent, type Plan } from "@/lib/events";
 import {
   layout,
@@ -293,7 +294,7 @@ export function Workspace({
   const moved = simulation?.moves.filter((m) => m.from_table_id).length ?? 0;
   const previous = history.find((p) => p.version === draft?.source);
   return (
-    <div className="app-shell">
+    <div className={map ? "app-shell workspace viewing-plan" : "app-shell workspace"}>
       <header className="bar">
         <button
           disabled={!!busy}
@@ -301,9 +302,9 @@ export function Workspace({
             if (!draft || confirm("Leave and discard unsaved work?")) back();
           }}
         >
-          ← My Events
+          <ArrowLeft size={16} aria-hidden /> My Events
         </button>
-        <strong className="brand">{event.name}</strong>
+        <strong className="brand">{draft || map ? event.name : "Baithak"}</strong>
         <span>
           {event.latest === null
             ? "No approved plan"
@@ -316,32 +317,32 @@ export function Workspace({
           (!view || view === latest) && (
             <>
               <button onClick={() => setChat(true)}>
-                Planner copilot · RSVP
+                <MessagesSquare size={16} aria-hidden /> Planner Copilot
               </button>
               <button onClick={() => setManual(true)}>
-                Families & relationships
+                <Users size={16} aria-hidden /> Families & relationships
               </button>
             </>
           )}
       </header>
       {notice && (
         <p role="status" className="flash">
-          {notice}
+          <CheckCircle2 size={18} aria-hidden /> {notice}
         </p>
       )}
       {busy && (
-        <p role="status" className="flash">
-          {busy}
+        <p role="status" className="flash loading">
+          <LoaderCircle size={18} className="motion-safe:animate-spin" aria-hidden /> {busy}
         </p>
       )}
       {map ? (
         <>
-          <div className="bar">
+          <div className="bar plan-bar">
             {simulation ? (
               <>
-                <strong>Simulation · Unsaved</strong>
+                <strong className="badge">Simulation · Unsaved</strong>
                 {latest && (
-                  <button onClick={() => setCompare(!compare)}>
+                  <button aria-pressed={compare} onClick={() => setCompare(!compare)}>
                     {compare ? "Show proposed" : "Show approved"}
                   </button>
                 )}
@@ -392,8 +393,15 @@ export function Workspace({
         <main className="desk">
           {error && (
             <section role="alert">
+              <AlertCircle size={22} aria-hidden />
               {failed && (
-                <h3>Infeasible · {failed.infeasible_details?.bottleneck}</h3>
+                <h3>
+                  {failed.infeasible_details?.bottleneck === "WHEELCHAIR_CAPACITY"
+                    ? "The hall needs more wheelchair spaces."
+                    : failed.infeasible_details?.bottleneck === "SEAT_CAPACITY"
+                      ? "The hall needs more seats."
+                      : "Some seating requirements conflict."}
+                </h3>
               )}
               {error}
               {error.includes("This RSVP is already") && (
@@ -421,7 +429,7 @@ export function Workspace({
                 <p>Review hall settings and guest rules below.</p>
               ) : (
                 draft && (
-                  <button onClick={() => solve(last)}>Retry solve</button>
+                  <button onClick={() => solve(last)}>Try again</button>
                 )
               )}
             </section>
@@ -429,15 +437,27 @@ export function Workspace({
           <fieldset disabled={!!busy}>
             {!draft ? (
               <>
-                <h1>{event.name}</h1>
-                <p>
-                  {[event.couple, event.date, event.venue]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </p>
+                <div className="event-summary">
+                  <span className="eyebrow">Event overview</span>
+                  <h1>{event.name}</h1>
+                  {(event.couple || event.date || event.venue) && (
+                    <p>{[event.couple, event.date && new Date(event.date + "T00:00:00")
+                      .toLocaleDateString(undefined, {dateStyle: "long"}), event.venue]
+                      .filter(Boolean).join(" · ")}</p>
+                  )}
+                </div>
                 {latest && (
-                  <section>
-                    <h2>Approved plan · v{latest.version}</h2>
+                  <section className="approved-plan">
+                    {latest.venue && <svg className="plan-thumbnail" viewBox={`0 0 ${latest.venue.size.width} ${latest.venue.size.height}`} aria-hidden="true">
+                      {latest.tables.map(table => (
+                        <g key={table.table_id} transform={`translate(${table.x} ${table.y})`}>
+                          <circle r="30" stroke="currentColor" strokeWidth="8" strokeDasharray="8 8" fill="none" />
+                          <circle r="21" fill="currentColor"/>
+                        </g>
+                      ))}
+                    </svg>}
+                    <span className="badge approved"><CheckCircle2 size={16} aria-hidden /> Approved</span>
+                    <h2>Seating plan · Version {latest.version}</h2>
                     <p>
                       {event.guests} guests · {event.tables} tables
                     </p>
@@ -470,13 +490,14 @@ export function Workspace({
                     </details>
                   </section>
                 )}
-                <h2>Customize Seating</h2>
-                <div className="columns">
-                  <section>
-                    <h3>Use previous</h3>
+                <h2>Customize seating</h2>
+                <div className="columns setup-options">
+                  <section className="saved-option" data-available={!!latest}>
+                    <History size={23} aria-hidden />
+                    <h3>Start from a saved plan</h3>
                     {latest ? (
                       <label>
-                        Source version
+                        Choose a version
                         <select
                           value={source ?? ""}
                           onChange={(e) => setSource(Number(e.target.value))}
@@ -489,7 +510,7 @@ export function Workspace({
                         </select>
                       </label>
                     ) : (
-                      <p>Approve a plan to reuse its layout and roster.</p>
+                      <p>Once you approve a plan, you can reuse its hall and guest list here.</p>
                     )}
                     <button
                       disabled={!chosen}
@@ -498,8 +519,9 @@ export function Workspace({
                       Use previous
                     </button>
                   </section>
-                  <section>
-                    <h3>New custom</h3>
+                  <section className="new-option">
+                    <Armchair size={23} aria-hidden />
+                    <h3>Set up a new hall</h3>
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
@@ -509,7 +531,7 @@ export function Workspace({
                       }}
                     >
                       <label>
-                        Tables · 4–80
+                        Number of tables (4–80)
                         <input
                           name="count"
                           type="number"
@@ -520,24 +542,24 @@ export function Workspace({
                           onChange={(e) => setNewCount(e.target.value)}
                         />
                       </label>
-                      <p role="status">
+                      <p role="status" className="capacity-readout">
                         {Number.isInteger(+newCount) &&
                         +newCount >= 4 &&
                         +newCount <= 80
-                          ? +newCount * 10 + " seat units · 10 per table"
+                          ? <><strong>{+newCount * 10}</strong> seat units · 10 per table</>
                           : "Enter 4 to 80 tables."}
                       </p>
-                      <button className="primary">New custom</button>
+                      <button className={latest ? "" : "primary"}>Create seating draft</button>
                     </form>
                   </section>
                 </div>
               </>
             ) : (
               <>
+                <span className="eyebrow">Unsaved draft</span>
                 <div className="line">
                   <h2>
-                    Seating draft ·{" "}
-                    {previous ? "From v" + previous.version : "New hall"}
+                    {previous ? "Edit seating from version " + previous.version : "Hall and guest list"}
                   </h2>
                   <button
                     onClick={() => {
@@ -588,7 +610,7 @@ export function Workspace({
       )}
       {chat && (
         <Overlay label="Planner copilot" close={() => setChat(false)}>
-          <div className="ml-auto h-full max-w-lg overflow-auto bg-white p-4">
+          <div className="copilot-panel ml-auto h-full max-w-lg overflow-auto p-4">
             <button onClick={() => setChat(false)}>Close copilot</button>
             <CopilotSidebar
               activityStage="idle"
@@ -622,6 +644,7 @@ export function Workspace({
           if (lock.current) e.preventDefault();
         }}
       >
+        <span className="eyebrow">Confirm approval</span>
         <h2>
           Save version {simulation?.version} of {event.name}?
         </h2>
@@ -647,7 +670,7 @@ export function Workspace({
                   confirmation.current?.close();
                   update(proposalDraft());
                   setNotice(
-                    "Latest version loaded. Review your retained draft and generate again.",
+                    "The latest plan is open. Review your draft and generate seating again.",
                   );
                 } catch (e) {
                   setSaveError(String(e));
@@ -694,6 +717,7 @@ function SwapDialog({
   );
   return (
     <dialog ref={ref} aria-labelledby="swap-title" onCancel={cancel}>
+      <span className="eyebrow">Wheelchair access</span>
       <h2 id="swap-title">Allow automatic chair swap?</h2>
       {release > 0 && (
         <p>
@@ -736,8 +760,7 @@ function SwapDialog({
         </p>
       )}
       <p>
-        Allowing opens the simulation. The approved plan stays unchanged until
-        you confirm the save.
+        Allow the swap to preview the new seating. Your approved plan stays the same until you save.
       </p>
       <button onClick={cancel}>Cancel</button>{" "}
       <button className="primary" onClick={allow}>

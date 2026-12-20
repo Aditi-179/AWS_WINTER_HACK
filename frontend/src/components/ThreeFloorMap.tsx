@@ -8,6 +8,7 @@ import React, {
   useState,
 } from "react";
 import * as THREE from "three";
+import { useReducedMotion } from "framer-motion";
 import { tablePlaces } from "@/lib/roster";
 import { Canvas, ThreeEvent, useFrame, useThree } from "@react-three/fiber";
 import { Line, OrbitControls, PointerLockControls, Text } from "@react-three/drei";
@@ -1158,18 +1159,19 @@ function RoundTable({
 }) {
   const ring = useRef<THREE.Mesh>(null);
   const clothMaterial = useRef<THREE.MeshStandardMaterial>(null);
+  const reduceMotion = useReducedMotion();
   const pulseTime = useRef(0);
   const emissiveTarget = useMemo(() => new THREE.Color(), []);
   const active = selected || hovered || changed;
   useFrame((_, delta) => {
-    pulseTime.current += delta;
+    if (!reduceMotion) pulseTime.current += delta;
     if (ring.current) {
       ring.current.scale.setScalar(
         1 + Math.sin(pulseTime.current * 2.4) * 0.025,
       );
     }
     if (clothMaterial.current) {
-      const ease = 1 - Math.exp(-delta / 0.22);
+      const ease = reduceMotion ? 1 : 1 - Math.exp(-delta / 0.22);
       clothMaterial.current.emissive.lerp(
         emissiveTarget.set(active ? C.teal : C.wall),
         ease,
@@ -1340,6 +1342,7 @@ function CameraRig({
   controls: React.RefObject<OrbitControlsImpl | null>;
 }) {
   const { camera, size } = useThree();
+  const reduceMotion = useReducedMotion();
   const top = view === "top";
   const aspect = size.width / Math.max(1,size.height);
   const fit = Math.max(D+10,(W+5)/aspect)/(2*Math.tan(THREE.MathUtils.degToRad(29)));
@@ -1383,7 +1386,7 @@ function CameraRig({
   return (
     <OrbitControls
       ref={controls}
-      enableDamping
+      enableDamping={!reduceMotion}
       dampingFactor={0.08}
       minPolarAngle={0.001}
       maxPolarAngle={top?0.65:1.54}
@@ -1970,30 +1973,33 @@ export function ThreeFloorMap(props: Props) {
           />
         </svg>
       )}
-      <div className="absolute left-3 top-[84px] flex max-w-[calc(100%-1.5rem)] overflow-x-auto whitespace-nowrap [&>*]:shrink-0 gap-1 rounded-xl border border-[#d9cbb7] bg-[#fffaf1]/95 p-1.5 text-[11px] shadow-md backdrop-blur">
+      <div className="camera-tools" role="group" aria-label="3D view controls">
         {(["top", "overview"] as const).map((v) => (
           <button
             key={v}
             type="button"
-            onClick={() => changeView(v)}
-            className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === v ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+            aria-pressed={view === v}
+          onClick={() => changeView(v)}
+            className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === v ? "bg-[var(--wine)] text-white" : "text-[var(--ink)] hover:bg-[var(--paper)]"}`}
           >
             {v === "top" ? "Bird's-eye view" : "Perspective"}
           </button>
         ))}
         <button
           type="button"
+          aria-pressed={view === "walk"}
           onClick={() => changeView("walk")}
-          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "walk" ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "walk" ? "bg-[var(--wine)] text-white" : "text-[var(--ink)] hover:bg-[var(--paper)]"}`}
         >
-          First-person walk (WASD)
+          Walk (WASD)
         </button>
         <button
           type="button"
+          aria-pressed={view === "autowalk"}
           onClick={() => changeView("autowalk")}
-          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "autowalk" ? "bg-[#77533a] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${view === "autowalk" ? "bg-[var(--wine)] text-white" : "text-[var(--ink)] hover:bg-[var(--paper)]"}`}
         >
-          Auto-walk aisle
+          Aisle tour
         </button>
         <select
           aria-label="Fly to table"
@@ -2003,9 +2009,9 @@ export function ThreeFloorMap(props: Props) {
             props.onSelectTable(event.target.value);
             changeView("focus");
           }}
-          className="max-w-40 rounded-lg border border-[#d9cbb7] bg-[#fffaf1] px-2 py-1.5 font-semibold text-[#59493b]"
+          className="max-w-40 rounded-lg border border-[var(--rule)] bg-[var(--surface)] px-2 py-1.5 font-semibold text-[var(--ink)]"
         >
-          <option value="">Fly to table...</option>
+          <option value="">Table…</option>
           {props.tables.map((table) => (
             <option key={table.table_id} value={table.table_id}>
               {table.table_id} · {table.zone}
@@ -2018,19 +2024,19 @@ export function ThreeFloorMap(props: Props) {
           onClick={() => {
             setAudioEnabled((enabled) => !enabled);
           }}
-          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${audioEnabled ? "bg-[#248d88] text-white" : "text-[#59493b] hover:bg-[#eee3d2]"}`}
+          className={`rounded-lg px-3 py-1.5 font-semibold transition-colors duration-200 ${audioEnabled ? "bg-[var(--wine)] text-white" : "text-[var(--ink)] hover:bg-[var(--paper)]"}`}
         >
-          Spatial audio: {audioEnabled ? "On" : "Off"}
+          <span className="max-sm:sr-only">Spatial </span>Audio {audioEnabled ? "on" : "off"}
         </button>
         <button
           type="button"
           disabled={!props.selectedTableId}
           onClick={() => changeView("focus")}
-          className="rounded-lg px-3 py-1.5 font-semibold text-[#59493b] transition-colors duration-200 hover:bg-[#eee3d2] disabled:opacity-40"
+          className="rounded-lg px-3 py-1.5 font-semibold text-[var(--ink)] transition-colors duration-200 hover:bg-[var(--paper)] disabled:opacity-40"
         >
           Focus table
         </button>
-        <label className="flex cursor-pointer items-center gap-1 px-2 text-[#59493b]">
+        <label className="flex cursor-pointer items-center gap-1 px-2 text-[var(--ink)]">
           <input
             type="checkbox"
             checked={low}
@@ -2040,7 +2046,7 @@ export function ThreeFloorMap(props: Props) {
         </label>
       </div>
       {view === "autowalk" && (
-        <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[#e5c995] bg-[#3d302c]/95 px-4 py-2 text-xs font-semibold text-white shadow-xl">
+        <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-[#e5c995] bg-[var(--ink)] px-4 py-2 text-xs font-semibold text-white shadow-xl">
           <span>Touring the central aisle</span>
           <button type="button" onClick={() => changeView("overview")} className="rounded-md border border-white/30 px-2 py-1 hover:bg-white/10">
             Stop tour
@@ -2054,12 +2060,12 @@ export function ThreeFloorMap(props: Props) {
             <button
               type="button"
               onClick={() => setWalkActive(true)}
-              className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-xl border border-[#e5c995] bg-[#3d302c]/95 px-5 py-3 text-center text-sm font-semibold text-white shadow-xl hover:bg-[#564035]"
+              className="absolute bottom-5 left-1/2 -translate-x-1/2 rounded-xl border border-[#e5c995] bg-[var(--ink)] px-5 py-3 text-center text-sm font-semibold text-white shadow-xl hover:bg-[#564035]"
             >
               Click to walk · WASD / arrows to move
             </button>
           ) : (
-            <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/20 bg-[#3d302c]/90 px-3 py-2 text-center text-xs text-white shadow-lg">
+            <div className="absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl border border-white/20 bg-[var(--ink)] px-3 py-2 text-center text-xs text-white shadow-lg">
               <span>
                 {walkLocked && aimedTableId
                   ? `Table ${aimedTableId} · E or click to inspect`
@@ -2090,10 +2096,11 @@ export function ThreeFloorMap(props: Props) {
       )}
       {hovered && (
         <div
-          className="pointer-events-none absolute rounded-lg border border-teal-700/40 bg-[#fffaf0]/95 px-2.5 py-1.5 text-xs text-[#3d302c] shadow-lg"
+          className="pointer-events-none absolute rounded-lg border border-teal-700/40 bg-[var(--surface)] px-2.5 py-1.5 text-xs text-[var(--ink)] shadow-lg"
           style={{
-            left: tip[0] + 15,
-            top: tip[1] + 15,
+            left: `clamp(4px, ${tip[0] + 15}px, 100% - 226px)`,
+            maxWidth: "min(220px, 90%)",
+            top: `min(${tip[1] + 15}px, 100% - 74px)`,
             transition: "opacity 220ms ease, transform 220ms ease",
           }}
         >

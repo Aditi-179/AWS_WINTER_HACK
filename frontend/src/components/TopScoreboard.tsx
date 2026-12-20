@@ -28,21 +28,25 @@ export function TopScoreboard({
           misses.add(
             [g.name, other.name].sort().join(" & ") +
               " · " +
-              kind +
+              kind.replace("parent_child", "parent and child") +
               " seated separately",
           );
       }
   }
   return (
     <>
-      <span>
-        {proposed ? "Proposed" : "Approved"} v{plan.version} · {guests.length}{" "}
-        guests · {units(guests)}/{capacity(tables)} units · {chairs(guests)}/
-        {spaces(tables)} wheelchair spaces
-      </span>
+      <div className="plan-summary">
+        <b className={proposed ? "badge" : "badge approved"}>
+          {proposed ? "Proposed" : "Approved"} v{plan.version}
+        </b>
+        <span><b>{guests.length}</b> guests</span>
+        <span><b>{units(guests)}/{capacity(tables)}</b> seat units</span>
+        <span><b>{chairs(guests)}/{spaces(tables)}</b> wheelchair spaces</span>
+      </div>
       <details className="report">
         <summary>Plan details & changes</summary>
-        <section>
+        <section aria-label="Seating summary">
+          <span className="eyebrow">{proposed ? "Proposed seating" : "Approved seating"} · Version {plan.version}</span>
           <h3>
             {guests.length > 0 && metrics.satisfaction_percent != null &&
               <>{metrics.satisfaction_percent}% satisfaction ·{" "}</>}
@@ -50,21 +54,22 @@ export function TopScoreboard({
           </h3>
           {guests.length > 0 && metrics.family_cohesion_percent != null && (
             <p>
-              {metrics.family_cohesion_percent}% family cohesion ·{" "}
+              {metrics.family_cohesion_percent}% family seating score ·{" "}
               {metrics.elderly_comfort_percent}% elderly comfort ·{" "}
               {metrics.utilization_percent}% capacity used
             </p>
           )}
           {metrics.satisfaction_percent != null && guests.length > 0 && (
             <small>
-              Satisfaction combines family seating, requested relationships, warmth and
-              elderly comfort. Stability counts returning guests who kept their table.
+              The family score accounts for groups too large for one table.
+              Satisfaction also considers relationships, warmth and comfort.
+              Stability shows how many returning guests kept their table.
             </small>
           )}
           <p>
             {metrics.uncle_conflicts} conflicts ·{" "}
             {metrics.wheelchair_violations} access violations ·{" "}
-            {metrics.elderly_in_draught} elderly in draught
+            {metrics.elderly_in_draught} older guests near a draught
           </p>
           <h3>Hall setup</h3>
           <p>
@@ -75,7 +80,7 @@ export function TopScoreboard({
           </p>
           <p>{plan.summary}</p>
           <details>
-            <summary>Preference gaps · {misses.size}</summary>
+            <summary>Unmet preferences · {misses.size}</summary>
             {[...misses].map((s) => (
               <p key={s}>{s}</p>
             ))}

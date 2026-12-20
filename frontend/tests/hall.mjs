@@ -4,12 +4,12 @@ const browser=await chromium.launch({channel:"chrome"});
 try{
  const p=await browser.newPage({viewport:{width:1366,height:800}});
  p.setDefaultTimeout(10000);
- await p.goto("http://localhost:3000/#hall");
+ await p.goto("http://localhost:3000/events#hall");
  const button=name=>p.getByRole("button",{name,exact:true}).last();
  await button("Create Event").click();
  await p.locator("[name=name]").fill("Asha & Ravi");
  await button("Create Event").click();
- await button("New custom").click();
+ await button("Create seating draft").click();
  const count=p.locator("#hall [name=count]");
  const size=p.locator(".hall-fields input").last();
  await size.fill("8");

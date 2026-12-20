@@ -33,11 +33,12 @@ import fs from "node:fs";
   };
   try {
     await p.goto("http://localhost:3000", { timeout: 60000 });
+    await p.getByRole("link", {name: "Get started", exact: true}).click();
     await click("Create Event");
     await p.locator("[name=name]").fill("Asha & Ravi");
     await p.locator("[name=venue]").fill("Rose Garden");
     await click("Create Event");
-    await click("New custom");
+    await click("Create seating draft");
     const csv =
       "guest_id,name,family_id,needs_wheelchair,spouse_ids,guardian_ids,caregiver_ids,side,branch\nG001,Asha Rao,F01,false,G002,,,bride,maternal\nG002,Ravi Rao,F01,false,G001,,,bride,maternal\nG003,Tara Rao,F01,false,,G001,,bride,maternal\nG004,Leela Rao,F01,true,,,G002,bride,maternal";
     async function upload(data) {
@@ -96,7 +97,7 @@ import fs from "node:fs";
     )
       throw Error("Bad seating");
     const other = await p.context().newPage();
-    await other.goto("http://localhost:3000");
+    await other.goto("http://localhost:3000/events");
     await other.locator(".paper").click();
     await other
       .getByRole("button", { name: "Use previous", exact: true })
@@ -160,7 +161,7 @@ import fs from "node:fs";
     );
     await click("Generate Seating");
     await p.getByText(/Search timed out/).waitFor();
-    await click("Retry solve");
+    await click("Try again");
     await click("Show approved");
     await click("Show proposed");
     await click("Approve Plan");
@@ -172,13 +173,13 @@ import fs from "node:fs";
       after.filter((x) => x.event_id === plan.event_id).length !== 2
     )
       throw Error("Event isolation");
-    await click("← My Events");
+    await click("My Events");
     await p.getByText("Approved v8").waitFor();
     await click("Create Event");
     await p.locator("[name=name]").fill("Chair swaps");
     await click("Create Event");
     await p.locator("input[name=count]").fill("22");
-    await click("New custom");
+    await click("Create seating draft");
     const roster = (n) =>
       "guest_id,name,family_id,needs_wheelchair\n" +
       Array.from(
@@ -211,7 +212,7 @@ import fs from "node:fs";
     await p.getByText(/Replace 5 unused wheelchair spaces/).waitFor();
     await click("Allow swap");
     await click("Deny / Discard");
-    await click("← My Events");
+    await click("My Events");
     await p.getByText("Approved v8").waitFor();
     await p.setViewportSize({ width: 390, height: 844 });
     if (await p.evaluate(() => document.documentElement.scrollWidth > 390))
