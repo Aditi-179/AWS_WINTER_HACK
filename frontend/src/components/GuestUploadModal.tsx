@@ -19,13 +19,13 @@ export function GuestImport({
   saved,
   manual,
   pending,
-  autoSize,
+  keepLayout,
   resizePending,
 }: {
   guests: Guest[];
   tables: Table[];
   apply: (guests: Guest[], name: string, count: number) => void;
-  autoSize: boolean;
+  keepLayout: boolean;
   resizePending: boolean;
   importName?: string;
   saved?: () => void;
@@ -36,13 +36,11 @@ export function GuestImport({
     [merge, setMerge] = useState(false),
     [error, setError] = useState("");
   const [selected, setSelected] = useState("");
-  const [fit, setFit] = useState<boolean>();
   const read = useRef(0);
   async function choose(f?: File) {
     if (!f) return;
     const id = ++read.current;
     setSelected(f.name);
-    setFit(undefined);
     setError("");
     setFile("");
     pending(true);
@@ -84,15 +82,11 @@ export function GuestImport({
   const ids = new Set(guests.map((g) => g.guest_id));
   const added =
     review?.imported.filter((g) => !ids.has(g.guest_id)).length ?? 0;
-  const target = review ? rosterTableCount(review.guests, tables) : null;
-  const resize = target !== null && target !== tables.length;
-  // A smaller layout can move an accessible aisle away from a pinned table.
-  const pinnedLayout = resize && target < tables.length && review?.guests.some(g => g.is_pinned);
-  const useTarget = resize && (fit ?? (target > tables.length || (autoSize && !pinnedLayout)));
+  const target = review ? rosterTableCount(review.guests, tables, keepLayout) : null;
   const problems = useMemo(() => {
-    if (!review || useTarget) return [];
+    if (!review || (target !== null && target !== tables.length)) return [];
     return reviewSetup(review.guests, rosterChairPlan(review.guests, tables)).errors;
-  }, [review, tables, useTarget]);
+  }, [review, tables, target]);
   return (
     <section id="roster">
       <h3><span aria-hidden="true">02</span>Guest list</h3>
@@ -169,10 +163,7 @@ export function GuestImport({
             Import mode
             <select
               value={merge ? "merge" : "replace"}
-              onChange={(e) => {
-                setFit(undefined);
-                setMerge(e.target.value === "merge");
-              }}
+              onChange={(e) => setMerge(e.target.value === "merge")}
             >
               <option value="replace">Replace roster</option>
               <option value="merge">Merge by guest ID</option>
@@ -190,17 +181,6 @@ export function GuestImport({
         <>
           <h3>Import review</h3>
           <Totals guests={review.guests} />
-          {resize && (
-            <label className="import-sizing">
-              <input type="checkbox" checked={useTarget}
-                onChange={e => setFit(e.target.checked)} />
-              <span>
-                Resize the draft from {tables.length} to {target} tables
-                <small>{tables[0].max_slot_units} units per table · {target * tables[0].max_slot_units} total units</small>
-                {pinnedLayout && <small>Some guests are pinned. Resizing can change aisle access at their tables.</small>}
-              </span>
-            </label>
-          )}
           <small>Wheelchair spaces will follow the guest list. Review any swaps before approving the plan.</small>
           <p>
             {added} additions · {review.imported.length - added} matching IDs to
@@ -267,7 +247,7 @@ export function GuestImport({
             className="primary"
             disabled={resizePending}
             onClick={() => {
-              apply(review.guests, selected, useTarget ? target : tables.length);
+              apply(review.guests, selected, target ?? tables.length);
               clear();
             }}
           >

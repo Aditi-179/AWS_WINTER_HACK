@@ -1,5 +1,6 @@
 import type { Plan } from "@/lib/events";
 import { API_BASE_URL } from "@/lib/eventStore";
+import { tableUsage } from "@/lib/roster";
 
 function download(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -50,7 +51,7 @@ export async function downloadPlanExport(
       version: plan.version,
       status,
       format: format === "png" ? "svg" : "csv",
-      tables: plan.tables,
+      tables: tableUsage(plan.tables, plan.guests).active,
       guests: plan.guests,
     }),
   });

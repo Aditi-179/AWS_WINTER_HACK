@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Flame, Wind, Users, RotateCcw, ArrowRight } from "lucide-react";
 import { climateTables, exposure, type Climate } from "@/lib/climate";
+import { capacity, tableUsage, units } from "@/lib/roster";
 import type { Plan } from "@/lib/events";
 import type { StructuredDelta, Table, VenueMetadata } from "@/types/seating";
 import { DEFAULT_VENUE, FloorMap } from "./FloorMap";
@@ -28,6 +29,9 @@ export function Simulation({ plan, run, busy, clearError }: {
   const wheelchair = Number(family.wheelchair);
   const older = Number(family.older);
   const room = 800 - plan.guests.length;
+  const { active, reserve } = tableUsage(plan.tables, plan.guests);
+  const demand = units(plan.guests) + size + wheelchair;
+  const shortage = demand - capacity(plan.tables);
   const validFamily = family.name.trim() && Number.isInteger(size) && size >= 1 && size <= room &&
     [family.older, family.wheelchair].every(value => value !== "" && Number.isInteger(Number(value))
       && Number(value) >= 0 && Number(value) <= size);
@@ -104,6 +108,12 @@ export function Simulation({ plan, run, busy, clearError }: {
               : room < 1 ? "This event has reached the 800-guest limit."
               : !family.name.trim() ? "Enter a family name."
               : "Use whole numbers. Add 1–" + room + " guests and keep both counts within that total."}
+            {validFamily && shortage > 0 && (
+              <strong>Over the hall limit by {shortage} seat {shortage === 1 ? "unit" : "units"}. Increase capacity in the draft.</strong>
+            )}
+            {validFamily && shortage <= 0 && demand > capacity(active) && (
+              <strong>More tables needed. Up to {reserve.length} available in reserve.</strong>
+            )}
           </p>
         </div> : <>
           <h3>Heating & draughts</h3>
@@ -132,6 +142,7 @@ export function Simulation({ plan, run, busy, clearError }: {
         <div className="scenario-baseline">
           <strong>Approved v{plan.version}</strong>
           <span>{plan.guests.length} guests</span>
+          <span>{active.length} tables in use · {reserve.length} in reserve</span>
           {plan.verification && <span>Rules verified · Solver {plan.verification.solveMs} ms</span>}
           {plan.metrics && <span>{plan.metrics.uncle_conflicts} conflicts · {plan.metrics.wheelchair_violations} access violations</span>}
         </div>

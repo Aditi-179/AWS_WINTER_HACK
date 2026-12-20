@@ -957,7 +957,9 @@ def _build_model(
     # Mixed radix: each additional tier dominates the full range below it.
     # Count only choices that can change. Keep aggregate counts bounded so
     # the large coefficients do not multiply every guest/table variable.
-    scale = 1 + sum(map(abs, obj_coeffs))
+    max_cap = max((t.max_slot_units for t in tables), default=0)
+    # Include the occupancy penalty below in the bound for higher priorities.
+    scale = 1 + sum(map(abs, obj_coeffs)) + max_cap
     def prioritize(terms, maximum):
         nonlocal objective, scale
         if terms:
@@ -976,6 +978,23 @@ def _build_model(
                 terms.extend(bad)
                 maximum += 1
         prioritize(terms, maximum)
+
+    # Balance occupied tables. A table in reserve should not force the
+    # minimum down to zero and reward opening it just to spread guests out.
+    if len(tables) > 1 and guests:
+        min_load = model.NewIntVar(1, max_cap, "")
+        max_load = model.NewIntVar(1, max_cap, "")
+        for ti, allowed in enumerate(table_guests):
+            if not allowed:
+                continue
+            check_budget()
+            load_ti = sum(x[i, ti] for i in allowed)
+            in_use = model.NewBoolVar("")
+            model.Add(load_ti == 0).OnlyEnforceIf(in_use.Not())
+            model.Add(load_ti >= min_load).OnlyEnforceIf(in_use)
+            model.Add(load_ti <= max_load)
+        objective -= (max_load - min_load)
+
     model.Maximize(objective)
     return model, x, same_vars
 

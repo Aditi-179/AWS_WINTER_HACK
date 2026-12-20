@@ -157,7 +157,8 @@ export default function Events() {
                       {w.latest === null ? "No approved plan" : "Approved v" + w.latest}
                     </b>
                     <span><Users size={15} aria-hidden />{w.guests} guests</span>
-                    <span><Armchair size={15} aria-hidden />{w.tables} tables</span>
+                    <span><Armchair size={15} aria-hidden />{w.activeTables == null
+                      ? `${w.tables} tables in hall` : `${w.activeTables}/${w.tables} tables in use`}</span>
                   </span>
                   <small>Updated {new Date(w.updated).toLocaleDateString(undefined, {dateStyle: "medium"})} at {new Date(w.updated).toLocaleTimeString(undefined, {timeStyle: "short"})}</small>
                 </button>

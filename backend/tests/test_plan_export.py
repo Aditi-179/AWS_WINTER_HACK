@@ -48,6 +48,15 @@ def test_svg_export_is_valid_image_and_lambda_matches_local_route():
     assert "T1" in cloud["body"]
 
 
+def test_export_after_last_guest_cancels_has_no_tables():
+    request = {**payload("csv"), "tables": [], "guests": []}
+    csv_response = export_seating(PlanExportRequest.model_validate(request))
+    assert len(csv_response.body.decode("utf-8-sig").splitlines()) == 1
+    svg_response = export_seating(PlanExportRequest.model_validate({**request, "format": "svg"}))
+    assert "0 tables" in svg_response.body.decode()
+    assert b"<circle" not in svg_response.body
+
+
 def test_export_rejects_guests_without_a_valid_table():
     request = payload("csv")
     request["guests"][0]["current_table_id"] = "MISSING"

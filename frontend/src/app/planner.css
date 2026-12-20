@@ -250,16 +250,8 @@ dialog input {
 }
 .hall-fields {display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .hall-fields label {min-width:0;align-content:end}
-.desk .setup-note, dialog .setup-note {display:grid;gap:7px;margin-block:12px;line-height:1.5}
+.desk .setup-note, dialog .setup-note, .report .setup-note {display:grid;gap:7px;margin-block:12px;line-height:1.5}
 .desk .setup-note button {justify-self:start;font-size:13px}
-.desk .columns label.import-sizing {
-  display:flex;align-items:center;gap:10px;padding:10px 12px;
-  border:1px solid var(--rule);border-radius:8px;background:var(--paper)
-}
-.desk .columns .import-sizing input[type=checkbox] {
-  width:18px;height:18px;min-height:18px;flex:none;accent-color:var(--wine)
-}
-.desk .import-sizing small {display:block}
 .desk input[aria-invalid=true] {border-color:var(--error)}
 .filename {overflow-wrap:anywhere;margin:8px 0}
 .filename span {flex:1;min-width:0}
@@ -745,6 +737,7 @@ dialog input {
 .scenario-impact {margin:12px 0;padding:12px;background:var(--paper);border-radius:6px;font-size:13px}
 .scenario-impact p {display:flex;justify-content:space-between;margin:5px 0}
 .scenario-impact small {font-size:12px;color:var(--muted)}
+.scenario-family .scenario-impact strong {display:block;margin-top:6px}
 .desk .scenario-controls .primary {width:100%;justify-content:center}
 .verification-strip, .scenario-result {gap:5px 16px;font-size:13px;width:100%;line-height:1.5}
 .verification-strip {order:1;border-top:1px solid var(--line);padding-top:7px}

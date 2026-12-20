@@ -21,7 +21,9 @@ class PlanExportRequest(BaseModel):
     version: int = Field(ge=1)
     status: Literal["approved", "proposed"] = "approved"
     format: Literal["csv", "svg"]
-    tables: list[Table] = Field(min_length=1)
+    # Removing the last guest leaves no tables to set up. valid_plan still
+    # requires a table in the export for every guest on a nonempty roster.
+    tables: list[Table]
     guests: list[Guest]
 
     @model_validator(mode="after")

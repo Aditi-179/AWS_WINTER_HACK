@@ -1,4 +1,5 @@
 import type { EventState, Metrics, MovedGuest } from "@/types/seating";
+import { tableUsage } from "@/lib/roster";
 export type Plan = EventState & {
   verification?: { solveMs: number; requestMs: number };
   scenario?: string;
@@ -20,6 +21,7 @@ export type Wedding = {
   latest: number | null;
   guests: number;
   tables: number;
+  activeTables?: number;
 };
 
 function request<T>(op: IDBRequest<T>) {
@@ -120,6 +122,7 @@ export function listEvents() {
             latest: old.version,
             guests: old.guests.length,
             tables: old.tables.length,
+            activeTables: tableUsage(old.tables, old.guests).active.length,
           }),
         );
         if (
@@ -175,6 +178,7 @@ export function approve(plan: Plan, base: number | null) {
       latest: plan.version,
       updated: Date.now(),
       tables: plan.tables.length,
+      activeTables: tableUsage(plan.tables, plan.guests).active.length,
       guests: plan.guests.length,
     };
     await request(events.put(updated));

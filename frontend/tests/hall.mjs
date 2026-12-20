@@ -21,6 +21,8 @@ try{
  await upload.setInputFiles(csv);
  await button("Confirm import to draft").click();
  await p.getByText(/Imported .*Sharma family.csv/).waitFor();
+ assert.equal(await count.inputValue(),"4");
+ await p.getByText(/8 additional tables in reserve/).waitFor();
  const check=button("Check Feasibility"), generate=button("Generate Seating");
  assert.equal(await check.getAttribute("class"),"primary");
  await check.click();
@@ -28,7 +30,7 @@ try{
  await count.fill("100");
  await count.blur();
  assert.ok(await generate.isDisabled());
- await button("Keep 12 tables").click();
+ await button("Keep 4 tables").click();
  await upload.setInputFiles({...csv,name:"bad.csv",buffer:Buffer.from("name\nRia")});
  await button("Cancel import").click();
  await p.route("**/init?layout_only=true*",async route=>{
@@ -67,9 +69,8 @@ try{
      Array.from({length:45},(_,i)=>`G${i},Guest ${i},F${i},${i<5}`).join("\n")),
  };
  await upload.setInputFiles(requirements);
- const fit=p.getByRole("checkbox",{name:/Resize the draft from 44 to 10 tables/});
- await fit.waitFor();
- assert.ok(await fit.isChecked());
+ await button("Confirm import to draft").waitFor();
+ assert.equal(await p.locator('#roster input[type=checkbox]').count(),0);
  assert.equal(await count.inputValue(),"44");
  await button("Cancel import").click();
  assert.equal(await count.inputValue(),"44");
@@ -77,10 +78,8 @@ try{
  await upload.setInputFiles({
    ...csv,buffer:Buffer.from("guest_id,name,family_id,needs_wheelchair,caregiver_ids,is_pinned,current_table_id\nG1,Ria,F1,true,G2,,\nG2,Jay,F1,,,true,T10"),
  });
- await fit.waitFor();
- assert.equal(await fit.isChecked(),false);
- await fit.check();
- await button("Cancel import").click();
+ await button("Confirm import to draft").click();
+ assert.equal(await count.inputValue(),"44");
  await upload.setInputFiles(requirements);
  await button("Confirm import to draft").click();
  await p.getByText("5 wheelchair spaces proposed",{exact:true}).waitFor();
@@ -99,5 +98,21 @@ try{
  assert.equal(await positions(),2);
  assert.ok(await generate.isDisabled());
  await p.getByText(/Imported .*roster.csv/).waitFor();
+ await count.fill("20");
+ await count.blur();
+ await p.getByText("100 seat units",{exact:true}).waitFor();
+ await upload.setInputFiles("../Baithak-Demo/Best.csv");
+ await button("Confirm import to draft").waitFor();
+ assert.equal(await p.locator('#roster input[type=checkbox]').count(),0);
+ assert.equal(await count.inputValue(),"20");
+ await button("Confirm import to draft").click();
+ assert.equal(await count.inputValue(),"16");
+ await p.getByText("80 seat units",{exact:true}).waitFor();
+ await p.getByText(/4 additional tables in reserve/).waitFor();
+ await upload.setInputFiles({...csv, name:"extra.csv"});
+ await p.getByRole("combobox",{name:"Import mode"}).selectOption("merge");
+ await button("Confirm import to draft").click();
+ assert.equal(await count.inputValue(),"17");
+ await p.getByText(/3 additional tables in reserve/).waitFor();
  console.log("Hall workflow passed")
 }finally{await browser.close()}

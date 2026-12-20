@@ -7,13 +7,13 @@ import {
   solveSeatingPlan,
   applyOverrideOptionsToTables,
 } from "@/lib/eventStore";
-import { check, setupChanges } from "@/lib/roster";
+import { check, setupChanges, tableUsage } from "@/lib/roster";
 import type {
   SolveResponse,
   StructuredDelta,
   OverrideOptions,
 } from "@/types/seating";
-import { DraftEditor, type Draft } from "./DraftEditor";
+import { DraftEditor, fullHall, type Draft } from "./DraftEditor";
 import { ManualFallbackModal } from "./ManualFallbackModal";
 import { FloorMap } from "./FloorMap";
 import { TopScoreboard } from "./TopScoreboard";
@@ -64,6 +64,10 @@ export function Workspace({
     revision = useRef(0);
   const chosen = history.find((p) => p.version === source) ?? latest;
   const map = simulation ? (compare ? latest : simulation) : view;
+  const approvedTables = latest && tableUsage(latest.tables, latest.guests);
+  const proposedTables = simulation && tableUsage(simulation.tables, simulation.guests);
+  const opened = proposedTables?.active.filter(t => !approvedTables?.counts.has(t.table_id)) ?? [];
+  const cleared = approvedTables?.active.filter(t => !proposedTables?.counts.has(t.table_id)) ?? [];
   async function exportCurrent(format: "png" | "csv") {
     if (!map || exportBusy) return;
     setExportBusy(format);
@@ -161,12 +165,13 @@ export function Workspace({
   async function solve(change: Change) {
     if (lock.current) return;
     const scenario = change.scenario;
-    const d = scenario && latest
+    const current = scenario && latest
       ? { ...copy(latest), tables: scenario.tables, venue: scenario.venue }
       : draft ?? (latest && copy(latest));
-    if (!d) return;
+    if (!current) return;
+    const d = fullHall(current);
     setManual(false);
-    update(d, !!scenario);
+    update(current, !!scenario);
     setLab(!!scenario);
     const id = revision.current;
     setLast(change);
@@ -317,7 +322,7 @@ export function Workspace({
       draft.guests.map((g) => [g.guest_id, g.current_table_id]),
     );
     return {
-      ...draft,
+      ...fullHall(draft),
       tables: simulation.tables,
       guests: simulation.guests.map((g) => ({
         ...g,
@@ -535,7 +540,7 @@ export function Workspace({
                 {latest && (
                   <section className="approved-plan">
                     {latest.venue && <svg className="plan-thumbnail" viewBox={`0 0 ${latest.venue.size.width} ${latest.venue.size.height}`} aria-hidden="true">
-                      {latest.tables.map(table => (
+                      {approvedTables?.active.map(table => (
                         <g key={table.table_id} transform={`translate(${table.x} ${table.y})`}>
                           <circle r="30" stroke="currentColor" strokeWidth="8" strokeDasharray="8 8" fill="none" />
                           <circle r="21" fill="currentColor"/>
@@ -545,7 +550,7 @@ export function Workspace({
                     <span className="badge approved"><CheckCircle2 size={16} aria-hidden /> Approved</span>
                     <h2>Seating plan · Version {latest.version}</h2>
                     <p>
-                      {event.guests} guests · {event.tables} tables
+                      {event.guests} guests · {approvedTables?.active.length} of {latest.tables.length} tables in use
                     </p>
                     {latest.importName && <p className="roster-source">Imported · {latest.importName}</p>}
                     <button className="primary" onClick={() => openPlan(latest)}>
@@ -669,7 +674,7 @@ export function Workspace({
                 <DraftEditor
                   key={reset}
                   draft={draft}
-                  autoSize={customCount === undefined && draft.source === null}
+                  customHall={customCount !== undefined}
                   change={update}
                   saved={(previous ?? latest)?.guests}
                   generate={() => solve(empty)}
@@ -724,6 +729,13 @@ export function Workspace({
         <h2>
           Save version {simulation?.version} of {event.name}?
         </h2>
+        {proposedTables && (
+          <p>
+            {proposedTables.active.length} tables in use · {proposedTables.reserve.length} in reserve
+            {latest && opened.length > 0 && <><br />Set up {opened.map(t => t.table_id).join(", ")}.</>}
+            {latest && cleared.length > 0 && <><br />Clear {cleared.map(t => t.table_id).join(", ")}.</>}
+          </p>
+        )}
         {!!last.options?.release_pins?.length && (
           <p><strong>This version removes the table pins for {last.options.release_pins.join(", ")}.</strong></p>
         )}

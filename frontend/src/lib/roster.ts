@@ -167,9 +167,23 @@ export const units = (guests: Guest[]) =>
 export const chairs = (guests: Guest[]) =>
   guests.filter((g) => g.needs_wheelchair).length;
 
+// A plan retains the entire venue for the next solve. Only tables with an
+// assignment need to be set up. Never renumber a gap or move a pinned table.
+export function tableUsage(tables: Table[], guests: Guest[]) {
+  const counts = new Map<string, number>();
+  for (const { current_table_id: id } of guests) {
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  const active: Table[] = [], reserve: Table[] = [];
+  for (const table of tables) {
+    (counts.has(table.table_id) ? active : reserve).push(table);
+  }
+  return { active, reserve, counts };
+}
+
 // The CSV describes people, not furniture. Keep the planner's table size
 // and keep any table IDs referenced by the imported or merged roster.
-export function rosterTableCount(guests: Guest[], tables: Table[]) {
+export function rosterTableCount(guests: Guest[], tables: Table[], keepLayout = false) {
   const size = tables[0]?.max_slot_units;
   if (!guests.length || !size || tables.some(t => !validCapacity(t) || t.max_slot_units !== size))
     return null;
@@ -181,6 +195,9 @@ export function rosterTableCount(guests: Guest[], tables: Table[]) {
     wheelchairs ? Math.ceil(wheelchairs / Math.floor(size / 2)) : 0,
     ...guests.map(g => Number(/^T(\d+)$/.exec(g.current_table_id ?? "")?.[1] ?? 0)),
   );
+  // Shrinking can remove a customized table or move an aisle away from a pin.
+  if (count < tables.length && (keepLayout || guests.some(g => g.is_pinned)))
+    return tables.length;
   return count <= 80 ? count : null;
 }
 

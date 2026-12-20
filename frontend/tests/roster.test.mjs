@@ -10,11 +10,37 @@ import {
   reviewSetup,
   rosterTableCount,
   rosterChairPlan,
+  tableUsage,
+  capacity,
   spaces,
   setupChanges,
 } from "../src/lib/roster.ts";
 
 const header = "guest_id,name,family_id";
+test("an empty table stays in reserve until assigned, without changing the hall", () => {
+  const hall = Array.from({ length: 20 }, (_, index) => ({
+    ...tables[0], table_id: "T" + (index + 1), max_slot_units: 5,
+    wheelchair_accessible: index === 18, max_wheelchairs: index === 18 ? 1 : 0,
+  }));
+  const seated = Array.from({ length: 80 }, (_, i) => ({
+    guest_id: "G" + i, current_table_id: "T" + (1 + Math.floor(i / 5)),
+  }));
+  const before = tableUsage(hall, seated);
+  assert.equal(before.active.length, 16);
+  assert.equal(capacity(before.active), 80);
+  assert.deepEqual(before.reserve.map(t => t.table_id), ["T17", "T18", "T19", "T20"]);
+  const arrived = { current_table_id: "T19", is_pinned: true, needs_wheelchair: true };
+  const after = tableUsage(hall, [...seated, arrived]);
+  assert.equal(after.counts.get("T19"), 1);
+  assert.equal(after.active.at(-1), hall[18]);
+  assert.equal(spaces(after.active), 1);
+  assert.equal(capacity(after.active) + capacity(after.reserve), 100);
+  const cancelled = tableUsage(hall, seated);
+  assert.deepEqual(cancelled, before);
+  assert.deepEqual(tableUsage(hall, []).reserve, hall);
+  assert.equal(hall.length, 20);
+});
+
 test("extra wheelchair positions require two units together and an accessible route", () => {
   const hall = [
     { ...tables[0], max_slot_units: 4 },
@@ -173,6 +199,8 @@ test("sizing uses the merged roster, keeps table references and respects bounds"
   }));
   const { guests } = parseRoster(header + ",needs_wheelchair\nA,Anya,F,true", [], false);
   assert.equal(rosterTableCount(guests, hall), 4);
+  assert.equal(rosterTableCount(guests, hall, true), 12);
+  assert.equal(rosterTableCount([{...guests[0], is_pinned: true, current_table_id:"T3"}], hall), 12);
   const merged = parseRoster(header + ",current_table_id\nB,Ajay,F,T9", guests, true);
   assert.equal(rosterTableCount(merged.guests, hall), 9);
   assert.equal(rosterTableCount(guests, [...hall, tables[0]]), null);

@@ -18,7 +18,19 @@ export type Draft = EventState & {
   importName?: string;
   // Original venue settings stay separate from the editable import proposal.
   venueTables?: Table[];
+  // Retain the venue's unused positions when fitting a smaller guest list.
+  reserveTables?: Table[];
 };
+
+export function fullHall(draft: Draft): Draft {
+  const { reserveTables, ...current } = draft;
+  if (!reserveTables?.length) return current;
+  return {
+    ...current,
+    tables: current.tables.concat(reserveTables),
+    venueTables: current.venueTables?.concat(reserveTables),
+  };
+}
 
 function fitChairs(draft: Draft): Draft {
   const venueTables = draft.venueTables ?? draft.tables;
@@ -32,7 +44,7 @@ export function DraftEditor({
   generate,
   savedName,
   manual,
-  autoSize,
+  customHall,
 }: {
   draft: Draft;
   change: (d: Draft) => void;
@@ -40,7 +52,7 @@ export function DraftEditor({
   generate: () => void;
   savedName?: string;
   manual: () => void;
-  autoSize: boolean;
+  customHall: boolean;
 }) {
   const [assignments, showAssignments] = useState(false);
   const [checked, setChecked] = useState<Draft>(),
@@ -50,6 +62,7 @@ export function DraftEditor({
   const suggested = tables.some((t, i) => t.max_wheelchairs !== venue[i].max_wheelchairs);
   const routes = tables.filter((t, i) => t.wheelchair_accessible && !venue[i].wheelchair_accessible);
   const [editedHall, setEditedHall] = useState(false);
+  const fixedHall = useRef(customHall || draft.source !== null);
   const editedTables = useRef(new Set<string>());
   const [count, setCount] = useState(String(tables.length));
   const [loading, setLoading] = useState(false);
@@ -105,7 +118,7 @@ export function DraftEditor({
     try {
       const hall = await layout(target);
       if (id !== request.current) return;
-      const current = latest.current;
+      const current = fullHall(latest.current);
       const byId = new Map((current.venueTables ?? current.tables).map((t) => [t.table_id, t]));
       const common = current.tables.every(
         (t) => t.max_slot_units === current.tables[0].max_slot_units,
@@ -150,12 +163,27 @@ export function DraftEditor({
     setChecked(undefined);
     setCount(String(target));
     setLoadError("");
+    if (fixedHall.current || draft.reserveTables?.length) {
+      const hall = fullHall(draft);
+      const original = hall.venueTables ?? hall.tables;
+      if (target <= original.length) {
+        // Preserve table coordinates and aisle access for later arrivals.
+        change(fitChairs({
+          ...hall, guests, importName,
+          venueTables: original.slice(0, target),
+          reserveTables: original.slice(target),
+        }));
+        return;
+      }
+    }
     change(fitChairs({ ...draft, guests, importName }));
     if (target !== tables.length) void resize(target);
   }
-  function setTables(next: Table[], manualSpace?: string) {
+  function setTables(next: Table[], manualSpace?: string, uniformSize?: number) {
+    const reserveTables = uniformSize === undefined ? draft.reserveTables
+      : draft.reserveTables?.map(t => ({ ...t, max_slot_units: uniformSize }));
     if (!draft.venueTables) {
-      change({ ...draft, tables: next });
+      change({ ...draft, tables: next, reserveTables });
       return;
     }
     const venueTables = venue.map((t, i) => {
@@ -163,8 +191,8 @@ export function DraftEditor({
       if (t.table_id === manualSpace) return updated;
       return { ...t, max_slot_units: updated.max_slot_units, wheelchair_limit: updated.wheelchair_limit };
     });
-    if (manualSpace) change({ ...draft, tables: next, venueTables });
-    else change(fitChairs({ ...draft, venueTables }));
+    if (manualSpace) change({ ...draft, tables: next, venueTables, reserveTables });
+    else change(fitChairs({ ...draft, venueTables, reserveTables }));
   }
   function roster(guests: Guest[]) {
     const next = { ...draft, guests };
@@ -203,7 +231,7 @@ export function DraftEditor({
                   checkAfterResize.current = false;
                   setLoading(false);
                   setLoadError("");
-                  setEditedHall(true);
+                  fixedHall.current = true;
                   setCount(e.target.value);
                   setChecked(undefined);
                 }}
@@ -226,19 +254,18 @@ export function DraftEditor({
                 aria-describedby="hall-help"
                 value={uniform ? tables[0].max_slot_units || "" : ""}
                 placeholder="Mixed capacities"
-                onChange={(e) =>
-                  setTables(
-                    tables.map((t) => ({
-                      ...t,
-                      max_slot_units: Number(e.target.value),
-                    })),
-                  )
-                }
+                onChange={(e) => {
+                  const size = Number(e.target.value);
+                  setTables(tables.map(t => ({ ...t, max_slot_units: size })), undefined, size);
+                }}
               />
             </label>
           </div>
           <small id="hall-help">
             One regular chair uses one unit. A wheelchair uses two.
+            {!!draft.reserveTables?.length && !dirty && (
+              <> {draft.reserveTables.length} additional tables in reserve.</>
+            )}
           </small>
           {invalid && <p role="alert">Enter a whole number from 4 to 80.</p>}
           {invalidSize && <p role="alert">Enter 1 to 20 whole seat units per table.</p>}
@@ -439,8 +466,8 @@ export function DraftEditor({
         </section>
         <GuestImport
           guests={guests}
-          tables={venue}
-          autoSize={autoSize && !editedHall}
+          tables={draft.reserveTables?.length ? venue.concat(draft.reserveTables) : venue}
+          keepLayout={editedHall}
           resizePending={dirty || loading}
           importName={draft.importName}
           apply={importRoster}

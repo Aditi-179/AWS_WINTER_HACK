@@ -1,5 +1,5 @@
 import type { Plan } from "@/lib/events";
-import { capacity, units, chairs, spaces, seatingSetup } from "@/lib/roster";
+import { capacity, units, chairs, spaces, seatingSetup, tableUsage } from "@/lib/roster";
 import { computeEventMetrics } from "@/lib/eventStore";
 import { ShieldCheck, Timer } from "lucide-react";
 export function TopScoreboard({
@@ -10,10 +10,9 @@ export function TopScoreboard({
   proposed: boolean;
 }) {
   const { tables, guests, moves, removed } = plan;
-  const setup = seatingSetup(tables, guests);
+  const { active, reserve, counts } = tableUsage(tables, guests);
+  const setup = seatingSetup(active, guests);
   const metrics = plan.metrics ?? computeEventMetrics(tables, guests);
-  const counts = new Map<string, number>();
-  for (const g of guests) if (g.current_table_id) counts.set(g.current_table_id, (counts.get(g.current_table_id) ?? 0) + 1);
   const misses = new Set<string>();
   const byId = new Map(guests.map((g) => [g.guest_id, g]));
   for (const g of guests) {
@@ -43,8 +42,9 @@ export function TopScoreboard({
           {proposed ? "Proposed" : "Approved"} v{plan.version}
         </b>
         <span><b>{guests.length}</b> guests</span>
-        <span><b>{units(guests)}/{capacity(tables)}</b> seat units</span>
-        <span><b>{chairs(guests)}/{spaces(tables)}</b> wheelchair spaces</span>
+        <span><b>{active.length}/{tables.length}</b> tables in use</span>
+        <span><b>{units(guests)}/{capacity(active)}</b> seat units</span>
+        <span><b>{chairs(guests)}/{spaces(active)}</b> wheelchair spaces</span>
         {metrics.elderly_warmth_requested != null && metrics.elderly_warmth_requested > 0 && (
           <span><b>{metrics.elderly_warmth_met}/{metrics.elderly_warmth_requested}</b> warmth requests met for older guests</span>
         )}
@@ -63,7 +63,7 @@ export function TopScoreboard({
               {metrics.family_cohesion_percent}% family seating score ·{" "}
               {metrics.elderly_comfort_percent}% {metrics.elderly_warmth_requested == null
                 ? "of older guests away from draughts" : "older guest comfort"} ·{" "}
-              {metrics.utilization_percent}% capacity used
+              {metrics.utilization_percent}% of venue capacity used
             </p>
           )}
           {metrics.satisfaction_percent != null && guests.length > 0 && (
@@ -92,11 +92,18 @@ export function TopScoreboard({
         <span>{metrics.moved_existing_count} existing guests moved</span>
         {plan.verification && <span><Timer size={15} aria-hidden /> Solver {plan.verification.solveMs} ms · Round trip {plan.verification.requestMs} ms</span>}
       </div>
-          <details><summary>Guests per table ({counts.size} of {tables.length} tables occupied)</summary>
-            <p>New plans favor even headcounts after accessibility and priority comfort needs. Repairs also consider existing assignments.</p>
-            <ul>{tables.map(t => <li key={t.table_id}>{t.label} ? {counts.get(t.table_id) ?? 0} guests</li>)}</ul>
+          <details><summary>Guests per table ({active.length} of {tables.length} tables occupied)</summary>
+            <ul>{active.map(t => <li key={t.table_id}>{t.label} · {counts.get(t.table_id)} guests</li>)}</ul>
           </details>
           <h3>Hall setup</h3>
+          {reserve.length > 0 && (
+            <p className="setup-note">
+              <strong>{reserve.length} in reserve · {capacity(reserve)} seat units</strong>
+              <span>{reserve.map(t => t.table_id).join(", ")}</span>
+              Empty tables return automatically when guests are assigned to them.
+              The full hall has {capacity(tables)} seat units.
+            </p>
+          )}
           {plan.scenario && <p>{plan.scenario}</p>}
           {plan.verification && <p>The solver verified assignments, table capacity, wheelchair access and limits, pins, required companions and guest separation. Warmth and draughts are comfort preferences.</p>}
           <p>

@@ -24,6 +24,7 @@ type P = [number, number, number];
 type View = "top" | "overview" | "focus" | "walk" | "autowalk";
 type Props = {
   tables: Table[];
+  layoutTables: Table[];
   guests: Guest[];
   venue: VenueMetadata;
   movedGuests: MovedGuest[];
@@ -1713,15 +1714,17 @@ function Scene({
     ],
     [venue.size],
   );
+  // Keep the same coordinates when a table goes into or out of reserve.
+  const { layoutTables } = props;
   const tableWorld = useMemo(() => {
-    if (!tables.length) return world;
-    const positions = tables.map((table) => world(table.x, table.y));
+    if (!layoutTables.length) return world;
+    const positions = layoutTables.map((table) => world(table.x, table.y));
     const xs = positions.map(([x]) => x);
     const zs = positions.map(([, z]) => z);
     const minX = Math.min(...xs), maxX = Math.max(...xs);
     const minZ = Math.min(...zs), maxZ = Math.max(...zs);
     const rows = new Map<number, number>();
-    tables.forEach((table) => rows.set(table.y, (rows.get(table.y) ?? 0) + 1));
+    layoutTables.forEach((table) => rows.set(table.y, (rows.get(table.y) ?? 0) + 1));
     const columns = Math.max(...rows.values());
     const xSpan = maxX - minX, zSpan = maxZ - minZ;
     // Bring sparse layouts in from the hall corners; keep dense layouts' spacing.
@@ -1732,7 +1735,7 @@ function Scene({
       const [wx, wz] = world(x, y);
       return [centerX + (wx - centerX) * xFactor, centerZ + (wz - centerZ) * zFactor];
     };
-  }, [tables, world]);
+  }, [layoutTables, world]);
   const grouped = useMemo(() => {
     const m = new Map<string, Guest[]>();
     guests.forEach((g) => {
@@ -1760,7 +1763,7 @@ function Scene({
   }, [movedGuests]);
   // Custom halls can pack up to 80 tables into the same footprint.
   const tableScale = useMemo(() => {
-    const positions = tables.map((t) => tableWorld(t.x, t.y));
+    const positions = layoutTables.map((t) => tableWorld(t.x, t.y));
     let closest = Infinity;
     for (let i = 0; i < positions.length; i++) {
       for (let j = i + 1; j < positions.length; j++) {
@@ -1775,7 +1778,7 @@ function Scene({
     }
     // Two chair rings span about 3.7 scaled units; leave a 1.2-unit passage.
     return Math.min(1, Math.max(0.24, (closest - 1.2) / 3.7));
-  }, [tables, tableWorld]);
+  }, [layoutTables, tableWorld]);
   const seats = useMemo(
     () =>
       tables.flatMap((t) => {
@@ -1846,6 +1849,8 @@ function Scene({
             </Text>
           ))}
       {tables.map((t) => {
+        const filledGuests = grouped.get(t.table_id)?.length ?? 0;
+        if (filledGuests === 0 && selectedTableId !== t.table_id) return null;
         const [x, z] = tableWorld(t.x, t.y);
         return (
           <RoundTable
@@ -1853,7 +1858,7 @@ function Scene({
             t={t}
             p={[x, 0, z]}
             scale={tableScale}
-            filledGuests={grouped.get(t.table_id)?.length ?? 0}
+            filledGuests={filledGuests}
             selected={selectedTableId === t.table_id}
             hovered={hover === t.table_id}
             changed={changedTables.has(t.table_id)}

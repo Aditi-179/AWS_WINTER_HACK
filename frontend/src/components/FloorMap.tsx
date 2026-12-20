@@ -19,7 +19,7 @@ import { OverheadDefs, OverheadSeat } from "./OverheadVenue";
 import { venueTheme as C } from "./venueTheme";
 import { ThreeFloorMap } from "@/components/ThreeFloorMap";
 import { checkMove, explainSeat, riskLimit, warmTarget } from "@/lib/climate";
-import { seatingSetup, tablePlaces } from "@/lib/roster";
+import { seatingSetup, tablePlaces, tableUsage } from "@/lib/roster";
 import type { Guest, MovedGuest, Table, VenueMetadata } from "@/types/seating";
 
 interface FloorMapProps {
@@ -58,11 +58,12 @@ export const DEFAULT_VENUE: VenueMetadata = {
 };
 
 
-function SeatExplanation({ guest, table, guests, tables, reason }: {
+function SeatExplanation({ guest, table, guests, tables, counts, reason }: {
   guest: Guest;
   table: Table;
   guests: Guest[];
   tables: Map<string, Table>;
+  counts: Map<string, number>;
   reason?: string;
 }) {
   const [choice, setChoice] = useState("");
@@ -78,7 +79,7 @@ function SeatExplanation({ guest, table, guests, tables, reason }: {
         <select value={choice} onChange={e => setChoice(e.target.value)}>
           <option value="">Compare another table</option>
           {Array.from(tables.values()).filter(t => t !== table).map(t =>
-            <option key={t.table_id} value={t.table_id}>{t.label}</option>)}
+            <option key={t.table_id} value={t.table_id}>{t.label}{!counts.has(t.table_id) && " · in reserve"}</option>)}
         </select>
       </label>
       {target && blocked && <p role="status">
@@ -136,6 +137,7 @@ export function FloorMap({
   const [uncleRadar, setUncleRadar] = useState(false);
   const [selectedTableId, setSelectedTableId] = useState<string | null>(null);
 
+  const { active, counts } = useMemo(() => tableUsage(tables, guests), [tables, guests]);
   const tableMap = useMemo(() => {
     const map = new Map<string, Table>();
     for (const t of tables) map.set(t.table_id, t);
@@ -190,14 +192,14 @@ export function FloorMap({
       }
     }
     const scale = Math.min(1, spacing / 82);
-    const settings = tables.map(table => {
+    const settings = active.map(table => {
       const guests = guestsByTable.get(table.table_id) ?? [];
       const places = tablePlaces(table, guests);
       const seatScale = Math.min(1, 11 / table.max_slot_units);
       return {table, guests, places, seatScale};
     });
     return {scale,settings};
-  },[tables,guestsByTable]);
+  },[tables,active,guestsByTable]);
 
   const origins = useMemo(() => {
     const seats = new Map<string, { x: number; y: number }>();
@@ -275,7 +277,7 @@ export function FloorMap({
     return lines;
   }, [uncleRadar, guests, tableMap]);
 
-  const selectedTable = selectedTableId
+  const selectedTable = selectedTableId && counts.has(selectedTableId)
     ? tableMap.get(selectedTableId) ?? null
     : null;
   const selectedGuests = selectedTable
@@ -437,14 +439,15 @@ export function FloorMap({
         {viewMode === "3d" ? (
           <div className="h-full w-full overflow-hidden">
             <ThreeFloorMap
-              tables={tables}
+              tables={active}
+              layoutTables={tables}
               guests={guests}
               venue={venue}
               movedGuests={movedGuests}
               isPreviewMode={isPreviewMode}
               thermalView={thermalView}
               uncleRadar={uncleRadar}
-              selectedTableId={selectedTableId}
+              selectedTableId={selectedTable?.table_id ?? null}
               onSelectTable={setSelectedTableId}
             />
           </div>
@@ -460,7 +463,7 @@ export function FloorMap({
             viewBox="0 0 1000 700"
             className="block select-none"
             role="group"
-            aria-label={`Baithak ${tables.length}-table banquet floor map`}
+            aria-label={`Baithak banquet floor map, ${active.length} of ${tables.length} tables in use`}
           >
           <defs>
             <OverheadDefs />
@@ -768,7 +771,11 @@ export function FloorMap({
         )}
 
         {/* Bottom hint */}
-        {!selectedTable && (
+        {!active.length ? (
+          <p role="status" className="absolute bottom-5 left-4 right-4 mx-auto w-fit rounded-xl bg-[var(--surface)] px-4 py-2 text-sm shadow">
+            No guests seated. All {tables.length} tables are in reserve.
+          </p>
+        ) : !selectedTable && (
           <div className="pointer-events-none absolute bottom-5 left-6 max-sm:hidden rounded-full bg-stone-950/80 border border-stone-800/80 px-3 py-1 text-[10px] text-stone-400 backdrop-blur">
             Select a table to see guests, warmth and draught risk.
           </div>
@@ -883,7 +890,7 @@ export function FloorMap({
                         </div>
                       </div>
                       <div className="mt-1 text-[10px] text-stone-400">
-                        <SeatExplanation guest={g} table={selectedTable} guests={guests} tables={tableMap}
+                        <SeatExplanation guest={g} table={selectedTable} guests={guests} tables={tableMap} counts={counts}
                           reason={movedGuests.find(m => m.guest_id === g.guest_id && m.from_table_id)?.reason} />
                         {g.family_tags && <p className="capitalize">{[g.family_tags.side, g.family_tags.branch].filter(Boolean).join(" / ")}</p>}
                         {Array.from(relationshipNotes.get(g.guest_id) ?? []).map(note => (

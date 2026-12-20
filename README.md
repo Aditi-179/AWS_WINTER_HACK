@@ -87,7 +87,7 @@ Omit endpoint paths such as `/init` and `/seating/solve`. The browser can read t
 
 Start with **[Average.csv](Baithak-Demo/Average.csv)**. It includes 80 families, six wheelchair users, six caregiver links and 20 guardian links. A new event starts with an empty roster, even though the home page shows a sample hall.
 
-With **44 tables × 10 units**, the default hall has 440 seat units. Each wheelchair user needs one extra unit. To reproduce these results, leave **Resize the draft** unchecked during import so the hall stays at 44 tables. If the roster has pinned guests, shrinking the hall is opt-in because aisle access can change.
+With **44 tables × 10 units**, the default hall has 440 seat units. Each wheelchair user needs one extra unit. The figures below use the original 44-table capacity for comparison. Baithak automatically fits the draft to the imported roster and keeps the existing layout when shrinking could disrupt pinned guests or custom table settings.
 
 | CSV | Guests | Units | Result |
 | --- | ---: | ---: | --- |
@@ -119,12 +119,18 @@ flowchart LR
 
 1. **Create an event.** Select **Get started → Create Event**. Only the event name is required. Couple, date and venue are optional.
 2. **Choose a hall.** Keep the default 44 tables and select **Create seating draft**, or choose **Use previous** to copy a saved version. In the draft, changing the table count updates capacity when you leave the field.
-3. **Build the roster.** Upload a CSV under **Guest list**, review the proposed changes and select **Confirm import to draft**. For uniform tables, you can resize the draft to fit the roster at the selected units per table. The hall summary and individual wheelchair inputs update together. The imported filename stays visible as you edit.
+3. **Build the roster.** Upload a CSV under **Guest list**, review the proposed changes and select **Confirm import to draft**. Baithak automatically calculates the table count from the combined roster, seat units and wheelchair needs. The hall summary and individual wheelchair inputs update together. The imported filename stays visible as you edit.
 4. **Check feasibility.** Resolve any flagged inputs, then select **Generate Seating**. The API solves the draft and verifies the result. If a chair swap is proposed, review the affected tables before selecting **Allow swap**.
 5. **Inspect the simulation.** Select a table to inspect individual assignments. Open **Plan details & changes** to review satisfaction, stability, family seating, elderly comfort, capacity and moves. **Show approved** and **Show proposed** switch between versions when a prior approval exists.
 6. **Approve or revise.** Choose **Approve Plan → Confirm & Save** to create a version. **Edit Draft** and **Deny / Discard** leave the approved plan unchanged.
 
 With **Average.csv** and the original 44 tables, the hall has ten wheelchair positions and six are needed. The draft proposes replacing four unused positions with eight regular chairs. If a larger roster needs access at additional tables, confirm step-free routes and clearance with the venue before allowing the swap. **Restore venue settings** keeps the imported guests and reverts the proposed wheelchair changes.
+
+### Tables in reserve
+
+Set the hall size to the number of tables the venue can provide. If 16 of 20 tables have guests, the maps and downloads show those 16. **Plan details & changes** lists the four spare tables and their capacity. The map totals cover the tables in use.
+
+When an RSVP changes, the solver can use any of the 20 tables subject to the existing seating rules. Tables return to reserve when their last guest leaves. Check which tables to set up or clear in **Approve Plan** before saving. To go beyond the configured hall size, edit the hall in a draft.
 
 ### Try a late RSVP
 
