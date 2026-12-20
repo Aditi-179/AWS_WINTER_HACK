@@ -30,7 +30,10 @@
     "InvokeSolverLambda": {
       "Type": "Task",
       "Resource": "${SolverLambdaArn}",
-      "ResultPath": "$.solver_result",
+      "Parameters": {
+        "workflow_request.$": "$"
+      },
+      "ResultPath": "$",
       "Next": "CheckSolverStatus"
     },
     "CheckSolverStatus": {
@@ -52,10 +55,6 @@
     "InvokeExplainerLambda": {
       "Type": "Task",
       "Resource": "${ExplainerLambdaArn}",
-      "Parameters": {
-        "request.$": "$",
-        "solver_result.$": "$.solver_result"
-      },
       "End": true
     }
   }

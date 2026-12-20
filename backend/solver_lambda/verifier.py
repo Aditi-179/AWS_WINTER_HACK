@@ -7,9 +7,9 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 try:  # Lambda package layout vs. local package layout
-    from .models import Guest, Table, WHEELCHAIR_SEAT_UNITS
+    from .models import REQUIRED, Guest, Table, WHEELCHAIR_SEAT_UNITS
 except ImportError:  # pragma: no cover - Docker Lambda import path
-    from models import Guest, Table, WHEELCHAIR_SEAT_UNITS
+    from models import REQUIRED, Guest, Table, WHEELCHAIR_SEAT_UNITS
 
 CONFLICT_MIN_DISTANCE = 250.0
 ELDERLY_DRAUGHT_THRESHOLD = 0.35
@@ -101,7 +101,7 @@ def verify(
     guests: list[Guest],
     original_assignments: Optional[dict[str, Optional[str]]] = None,
 ) -> VerificationResult:
-    """Independently check all six hard constraints. Pure and deterministic."""
+    """Independently check all hard constraints. Pure and deterministic."""
     violations: list[dict] = []
 
     table_by_id = {t.table_id: t for t in tables}
@@ -222,6 +222,16 @@ def verify(
                     "table_ids": [ta.table_id, tb.table_id],
                 }
             )
+
+    for guest in guests:
+        for kind, ids in guest.relationships.items():
+            if kind in REQUIRED:
+                for other in ids:
+                    if (other == guest.guest_id or other not in by_id or
+                            by_id[other].current_table_id != guest.current_table_id):
+                        violations.append({"code": "COMPANION_REQUIRED",
+                                           "message": f"{guest.guest_id} needs {kind} {other} at their table",
+                                           "guest_ids": [guest.guest_id, other]})
 
     # Hard constraint 6: pinned guests stay put (V2 hook active in V1).
     if original_assignments:

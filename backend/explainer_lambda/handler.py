@@ -11,6 +11,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
+try:
+    from snapshots import pack, unpack
+except ImportError:
+    from workflow.python.snapshots import pack, unpack
+
 CONFLICT_MIN_DISTANCE = 250.0
 WHEELCHAIR_SEAT_UNITS = 2
 
@@ -35,7 +40,7 @@ def _apply_table_overrides(
             else:
                 t["wheelchair_accessible"] = True
                 t["max_wheelchairs"] = max(int(t.get("max_wheelchairs", 0)), 1)
-                t["max_slot_units"] = max(4, int(t.get("max_slot_units", 10)) - 2)
+                t["max_slot_units"] = int(t.get("max_slot_units", 10)) - 2
         if tid in double_set:
             t["wheelchair_accessible"] = True
             t["max_wheelchairs"] = max(int(t.get("max_wheelchairs", 0)), 2)
@@ -49,11 +54,13 @@ def verify_seating(
     guests: list[dict[str, Any]],
     prior_guests: list[dict[str, Any]] | None = None,
 ) -> tuple[bool, list[str]]:
-    """Verify all 6 hard constraints from SRS FR-2.2."""
+    """Verify hard constraints including required companions from SRS FR-2.2."""
     violations: list[str] = []
     table_by_id = {t["table_id"]: t for t in tables}
     guest_by_id = {g["guest_id"]: g for g in guests}
     prior_by_id = {g["guest_id"]: g for g in (prior_guests or [])}
+    if len(guest_by_id) != len(guests) or len(table_by_id) != len(tables):
+        violations.append("Guest and table IDs must be unique")
 
     slot_usage: dict[str, int] = {}
     wc_usage: dict[str, int] = {}
@@ -106,8 +113,14 @@ def verify_seating(
     seen_pairs: set[tuple[str, str]] = set()
     for g in guests:
         gid = g["guest_id"]
+        for kind in ("guardian", "caregiver"):
+            for other in (g.get("relationships") or {}).get(kind, []):
+                if (other == gid or other not in guest_by_id or
+                        guest_by_id[other].get("current_table_id") != g.get("current_table_id")):
+                    violations.append(f"{gid} needs {kind} {other} at their table")
         for other_id in g.get("avoid_guest_ids") or []:
             if other_id not in guest_by_id or other_id == gid:
+                violations.append(f"Invalid separation for {gid}")
                 continue
             pair = tuple(sorted((gid, other_id)))
             if pair in seen_pairs:
@@ -149,7 +162,7 @@ def build_moved_guests_diff(
                     "reason": (
                         "New arrival seated"
                         if old_tid is None
-                        else "Flexible guest shifted to preserve family & safety rules"
+                        else "Reassigned in the verified seating plan"
                     ),
                 }
             )
@@ -182,6 +195,7 @@ def generate_explanation(
 
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     """Step Functions task entrypoint."""
+    event = unpack(event)
     request = event.get("request") or event
     solver_result = event.get("solver_result") or event
 
@@ -189,42 +203,71 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
         request.get("current_tables") or [],
         request.get("override_options"),
     )
+    changes = solver_result.get("wheelchair_changes", {})
+    if changes:
+        tables = [dict(t) for t in tables]
+        by_id = {t["table_id"]: t for t in tables}
+        for tid, count in changes.items():
+            t = by_id[tid]
+            ceiling = t.get("wheelchair_limit")
+            if (not request.get("allow_chair_swaps") or not t["wheelchair_accessible"]
+                    or count * 2 > t["max_slot_units"] or (ceiling is not None and count > ceiling)):
+                raise ValueError(f"Invalid wheelchair configuration at {tid}")
+            t["max_wheelchairs"] = count
     prior_guests = request.get("current_guests") or []
     updated_guests = solver_result.get("updated_guests") or []
+    pin_reference = prior_guests
+    if "prior_assignments" in request:
+        prior_guests = [
+            {"guest_id": gid, "current_table_id": tid}
+            for gid, tid in request["prior_assignments"].items()
+        ]
+        pin_reference = [
+            {"guest_id": gid, "current_table_id": tid, "is_pinned": True}
+            for gid, tid in request["pin_targets"].items()
+        ]
 
     verified, violations = verify_seating(
         tables=tables,
         guests=updated_guests,
-        prior_guests=prior_guests,
+        prior_guests=pin_reference,
     )
 
-    moved_guests = solver_result.get("moved_guests")
-    if not moved_guests:
-        moved_guests = build_moved_guests_diff(prior_guests, updated_guests)
+    diff = build_moved_guests_diff(prior_guests, updated_guests)
+    reasons = {m["guest_id"]: m["reason"] for m in solver_result.get("moved_guests", [])}
+    for item in diff:
+        item["reason"] = reasons.get(item["guest_id"], item["reason"])
+    moved_guests = [m for m in diff if m["from_table_id"] is not None]
+    new_count = len(diff) - len(moved_guests)
 
     metrics = dict(solver_result.get("metrics") or {})
-    if "total_guests" not in metrics:
-        metrics["total_guests"] = len(updated_guests)
+    prior_ids = {g["guest_id"] for g in prior_guests if g.get("current_table_id")}
+    retained = sum(g["guest_id"] in prior_ids for g in updated_guests)
+    metrics.update(total_guests=len(updated_guests), moved_existing_count=len(moved_guests),
+                   stability_percent=round(100 * (retained - len(moved_guests)) / retained, 2)
+                   if retained else 100.0)
 
     explanation = generate_explanation(
         total_guests=len(updated_guests),
-        moved_guests=moved_guests,
+        moved_guests=diff,
         metrics=metrics,
         verified=verified,
     )
     if not verified and violations:
         explanation = f"{explanation} Violations: {'; '.join(violations[:3])}"
 
-    return {
+    return pack({
         "status": solver_result.get("status", "FEASIBLE"),
         "verified": verified,
         "solve_time_ms": solver_result.get("solve_time_ms", 0),
         "metrics": metrics,
         "updated_guests": updated_guests,
-        "moved_guests": moved_guests,
+        "wheelchair_changes": changes,
+        "new_guest_count": new_count,
+        "moved_guests": moved_guests if "prior_assignments" in request else diff,
         "explanation": explanation,
         "infeasible_details": solver_result.get("infeasible_details"),
-    }
+    })
 
 
 handler = lambda_handler

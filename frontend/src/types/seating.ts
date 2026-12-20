@@ -13,10 +13,20 @@ export interface Table {
   draught_risk: number;
   wheelchair_accessible: boolean;
   max_wheelchairs: number;
+  wheelchair_limit?: number | null;
   zone: string;
 }
 
+export type Relationship = "spouse" | "parent_child" | "sibling" | "cousin" | "guardian" | "caregiver";
+export interface FamilyTags {
+  side: "bride" | "groom";
+  branch?: "maternal" | "paternal" | null;
+}
+
 export interface Guest {
+  arrival_id?: string | null;
+  relationships?: Partial<Record<Relationship, string[]>>;
+  family_tags?: FamilyTags;
   guest_id: string;
   name: string;
   family_id: string;
@@ -82,8 +92,11 @@ export interface AddFamilyDelta {
 }
 
 export interface StructuredDelta {
+  relationships?: { guest_id: string; other_id: string; kind: Relationship; remove?: boolean }[];
+  family_tags?: { family_id: string; tags: FamilyTags | null }[];
   add_families?: AddFamilyDelta[];
   add_guests?: Guest[];
+  update_guests?: Array<{ guest_id: string; needs_wheelchair?: boolean; prefers_warmth?: boolean }>;
   remove_guest_ids?: string[];
   pin_guests?: Array<{ guest_id: string; table_id?: string }>;
   unpin_guest_ids?: string[];
@@ -98,6 +111,10 @@ export interface SolveRequest {
   current_tables: Table[];
   current_guests: Guest[];
   override_options: OverrideOptions;
+  allow_chair_swaps?: boolean;
+  arrival_id?: string;
+  retired_guest_ids?: string[];
+  prior_assignments?: Record<string, string | null>;
 }
 
 export interface MovedGuest {
@@ -110,7 +127,11 @@ export interface MovedGuest {
 
 export interface Metrics {
   total_guests: number;
-  happiness_score: number;
+  happiness_score?: number; // Legacy raw solver points, independent of satisfaction.
+  satisfaction_percent?: number;
+  family_cohesion_percent?: number;
+  elderly_comfort_percent?: number;
+  utilization_percent?: number;
   stability_percent: number;
   moved_existing_count: number;
   uncle_conflicts: number;
@@ -138,6 +159,8 @@ export interface SolveResponse {
   solve_time_ms: number;
   metrics: Metrics | null;
   updated_guests: Guest[];
+  wheelchair_changes?: Record<string, number>;
+  new_guest_count?: number;
   moved_guests: MovedGuest[];
   explanation: string;
   infeasible_details: InfeasibleDetails | null;

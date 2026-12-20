@@ -1,46 +1,54 @@
 @import "tailwindcss";
 
 :root {
-  --background: #07090e;
-  --foreground: #f5f5f4;
+  --ivory: #fcf8e9;
+  --surface: #fffdf5;
+  --paper: #f6efde;
+  --ink: #302b27;
+  --muted: #6c6259;
+  --wine: #800000;
+  --wine-hover: #600c17;
+  --gold: #b99a61;
+  --line: #e6dac6;
+  --rule: #b5a68e;
+  --focus: #000080;
+  --success: #205d47;
+  --success-bg: #e7f1e6;
+  --error: #922d35;
+  --error-bg: #fff0ed;
+  --sky-light: #e8f1f4;
+  --shadow: 0 2px 3px rgb(68 44 22 / 4%), 0 12px 32px rgb(68 44 22 / 6%);
+  --paper-grain: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' width='180' height='180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.84' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' opacity='.055' filter='url(%23n)'/%3E%3C/svg%3E");
+  --background: var(--ivory);
+  --foreground: var(--ink);
 }
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
-  --font-display: var(--font-display);
-  --font-mono: var(--font-mono);
+  --color-background: var(--background); --color-foreground: var(--foreground);
+  --font-sans: var(--font-sans); --font-display: var(--font-display); --font-mono: var(--font-mono);
+  --color-stone-50: #241f1c; --color-stone-100: #302b27; --color-stone-200: #403831;
+  --color-stone-300: #554a41; --color-stone-400: #6c6259; --color-stone-500: #81756a;
+  --color-stone-600: #b5a99a; --color-stone-700: #d7c9b5; --color-stone-800: #e7dcc9;
+  --color-stone-900: #f5eddc; --color-stone-950: #fffdf5;
+  --color-amber-200: var(--wine-hover); --color-amber-300: var(--wine); --color-amber-400: var(--wine); --color-amber-500: var(--gold);
+  --color-sky-200: #315c71; --color-sky-300: #47788f; --color-sky-400: #76a9bf; --color-sky-500: #9fc4d6;
+  --color-cyan-200: #315c71; --color-cyan-300: #47788f; --color-cyan-400: #6d9db5;
+  --color-emerald-200: #21664d; --color-emerald-300: #267355; --color-emerald-400: #2b8060;
+  --color-rose-100: #8e2d38; --color-rose-200: #9e3440; --color-rose-300: #ad3b49;
 }
+html { color-scheme: light; }
+body { background: var(--background); color: var(--foreground); font-family: var(--font-sans), system-ui, sans-serif; }
+.font-display { font-family: var(--font-display), Georgia, serif; }
+button, input, select, textarea { font: inherit; }
+button { min-height: 40px; }
+button svg { flex-shrink: 0 }
+button:disabled { cursor: not-allowed }
+input, select, textarea { font-variant-numeric: tabular-nums }
+::selection { background:var(--line); color:var(--ink) }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+::placeholder { color: var(--muted); }
+.app-shell input, .app-shell select, .app-shell textarea { color: var(--ink); }
 
-body {
-  background:
-    radial-gradient(1200px 600px at 20% -10%, rgba(217, 119, 6, 0.12), transparent 60%),
-    radial-gradient(900px 500px at 85% 0%, rgba(245, 158, 11, 0.08), transparent 55%),
-    #07090e;
-  color: var(--foreground);
-  font-family: var(--font-sans), system-ui, sans-serif;
-}
-
-.font-display {
-  font-family: var(--font-display), Georgia, serif;
-}
-
-/* Subtle dark scrollbar for Inspector & Copilot lists */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-
-::-webkit-scrollbar-track {
-  background: rgba(15, 23, 42, 0.4);
-}
-
-::-webkit-scrollbar-thumb {
-  background: rgba(120, 113, 108, 0.45);
-  border-radius: 9999px;
-}
-
-::-webkit-scrollbar-thumb:hover {
-  background: rgba(245, 158, 11, 0.55);
-}
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #f5eddc; }
+::-webkit-scrollbar-thumb { background: #cbb99e; border-radius: 999px; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }

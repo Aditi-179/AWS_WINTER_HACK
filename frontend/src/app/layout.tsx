@@ -5,6 +5,7 @@ import {
   Plus_Jakarta_Sans,
 } from "next/font/google";
 import "./globals.css";
+import "./planner.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
   variable: "--font-sans",
@@ -25,9 +26,9 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Baithak — Shaadi Seating Orchestrator",
+  title: "Baithak — Wedding Seating Planner",
   description:
-    "Intelligent winter-wedding seating orchestrator powered by Google OR-Tools",
+    "Plan wedding seating, review guest needs and compare table arrangements.",
 };
 
 export default function RootLayout({
@@ -38,9 +39,9 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${plusJakarta.variable} ${cormorant.variable} ${jetbrainsMono.variable} h-full antialiased dark`}
+      className={`${plusJakarta.variable} ${cormorant.variable} ${jetbrainsMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col bg-[#07090e] text-stone-100 font-sans selection:bg-amber-400/30 selection:text-amber-100">
+      <body className="min-h-full flex flex-col bg-background text-foreground font-sans selection:bg-[var(--line)]">
         {children}
       </body>
     </html>

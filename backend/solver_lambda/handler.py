@@ -10,12 +10,17 @@ import base64
 import json
 from typing import Any
 
+try:
+    from snapshots import pack, unpack
+except ImportError:
+    from workflow.python.snapshots import pack, unpack
+
 try:  # Docker Lambda layout (solver_lambda contents copied to /var/task)
-    from .data_generator import EVENT_ID, generate_guests, generate_tables
+    from .data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from .models import SolveRequest
     from .solver import solve
 except ImportError:  # pragma: no cover
-    from data_generator import EVENT_ID, generate_guests, generate_tables
+    from data_generator import EVENT_ID, generate_custom_guests, generate_custom_tables, generate_guests, generate_tables
     from models import SolveRequest
     from solver import solve
 
@@ -64,34 +69,86 @@ def _is_init_request(event: dict[str, Any]) -> bool:
     return raw_path.endswith("/init") or method == "GET"
 
 
-def _build_initial_event_state() -> dict[str, Any]:
-    tables = generate_tables()
-    guests = generate_guests()
+def _build_initial_event_state(num_tables: int = 44, num_guests: int = 400) -> dict[str, Any]:
+    if not 4 <= num_tables <= 80:
+        raise ValueError("Number of tables must be between 4 and 80.")
+    if not 1 <= num_guests <= num_tables * 10:
+        raise ValueError(f"Number of guests must be between 1 and {num_tables * 10}.")
+    custom = (num_tables, num_guests) != (44, 400)
+    event_id = f"custom-{num_tables}t-{num_guests}g" if custom else EVENT_ID
+    tables = generate_custom_tables(num_tables) if custom else generate_tables()
+    guests = generate_custom_guests(num_guests, num_tables) if custom else generate_guests()
     solved = solve(
         SolveRequest(
-            event_id=EVENT_ID,
+            event_id=event_id,
             mode="initial",
             current_tables=tables,
             current_guests=guests,
         )
     )
+    if solved.status != "FEASIBLE":
+        raise ValueError(f"Could not fit {num_guests} guests into {num_tables} tables: {solved.explanation}")
     return {
-        "event_id": EVENT_ID,
+        "event_id": event_id,
         "version": 1,
         "tables": [t.model_dump(mode="json") for t in tables],
         "guests": [g.model_dump(mode="json") for g in solved.updated_guests],
     }
 
 
+def _workflow_output(request: SolveRequest, result: dict[str, Any]) -> dict[str, Any]:
+    """Keep only the previous assignments and pin targets needed by the explainer."""
+    if result["status"] != "FEASIBLE":
+        return {"solver_result": pack(result, status=result["status"])}
+    prior = request.prior_assignments
+    if prior is None:
+        prior = {g.guest_id: g.current_table_id for g in request.current_guests}
+    pins = {g.guest_id: g.current_table_id for g in request.current_guests if g.is_pinned}
+    delta = request.structured_delta or {}
+    for pin in delta.get("pin_guests") or []:
+        gid = pin.get("guest_id")
+        pins[gid] = pin.get("table_id") or next(
+            (g.current_table_id for g in request.current_guests if g.guest_id == gid), None
+        )
+    for gid in delta.get("unpin_guest_ids") or []:
+        pins.pop(gid, None)
+    output = {
+        "request": {
+            "current_tables": [t.model_dump() for t in request.current_tables],
+            "override_options": request.override_options.model_dump(),
+            "prior_assignments": {gid: tid for gid, tid in prior.items() if tid},
+            "allow_chair_swaps": request.allow_chair_swaps,
+            "pin_targets": pins,
+        },
+        "solver_result": result,
+    }
+    return pack(output, solver_result={"status": result["status"]})
+
+
 def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]:
     proxy = _is_proxy_event(event)
     if proxy and _is_init_request(event):
-        return _proxy_response(200, _build_initial_event_state())
+        try:
+            query = event.get("queryStringParameters") or {}
+            num_tables = int(query.get("num_tables", 44))
+            num_guests = int(query.get("num_guests", 400))
+            if query.get("layout_only") == "true" and 4 <= num_tables <= 80:
+                return _proxy_response(200, {"tables": [t.model_dump() for t in generate_custom_tables(num_tables)]})
+            return _proxy_response(200, _build_initial_event_state(num_tables, num_guests))
+        except TimeoutError as exc:
+            return _proxy_response(503, {"detail": str(exc)})
+        except (TypeError, ValueError) as exc:
+            return _proxy_response(422, {"detail": str(exc)})
     try:
-        payload = _extract_payload(event)
+        workflow = not proxy and "workflow_request" in event
+        payload = unpack(event["workflow_request"]) if workflow else _extract_payload(event)
         request = SolveRequest.model_validate(payload)
         response = solve(request).model_dump(mode="json")
-    except Exception as exc:  # malformed contract -> actionable 400
+    except TimeoutError as exc:
+        if proxy:
+            return _proxy_response(503, {"detail": str(exc)})
+        raise
+    except (TypeError, ValueError) as exc:
         error = {
             "error": "INVALID_SOLVE_REQUEST",
             "detail": str(exc),
@@ -108,7 +165,7 @@ def lambda_handler(event: dict[str, Any], context: Any = None) -> dict[str, Any]
 
     if proxy:
         return _proxy_response(200, response)
-    return response
+    return _workflow_output(request, response) if workflow else response
 
 
 # Lambda console default handler name.

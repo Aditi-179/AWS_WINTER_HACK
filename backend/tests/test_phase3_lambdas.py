@@ -35,9 +35,11 @@ def test_parser_lambda_with_mock_bedrock():
         "body": io.BytesIO(
             json.dumps(
                 {
-                    "content": [
-                        {"type": "text", "text": json.dumps(expected_delta)}
-                    ]
+                    "output": {
+                        "message": {
+                            "content": [{"text": json.dumps(expected_delta)}]
+                        }
+                    }
                 }
             ).encode("utf-8")
         )

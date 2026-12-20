@@ -1,0 +1,9 @@
+*
+!solver_lambda/
+!solver_lambda/*.py
+!solver_lambda/requirements.txt
+!solver_lambda/Dockerfile
+!workflow/
+!workflow/python/
+!workflow/python/snapshots.py
+**/__pycache__

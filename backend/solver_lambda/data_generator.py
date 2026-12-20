@@ -286,6 +286,196 @@ def generate_guests(seed: int = DEFAULT_SEED) -> list[Guest]:
     return guests
 
 
+def generate_custom_tables(num_tables: int) -> list[Table]:
+    """Generate a custom number of tables (4..80) arranged in banquet rows."""
+    if num_tables == NUM_TABLES:
+        return generate_tables()
+
+    num_rows = 2 if num_tables <= 12 else 3 if num_tables <= 24 else 4 if num_tables <= 48 else 5
+    y_positions = [
+        round(140 + r * (460 / max(1, num_rows - 1))) for r in range(num_rows)
+    ]
+
+    # Distribute tables as evenly as possible across rows
+    base_per_row, extra = divmod(num_tables, num_rows)
+    row_counts = [base_per_row + (1 if r < extra else 0) for r in range(num_rows)]
+
+    # ~25% of tables (at least 2) are wheelchair accessible along aisle rows
+    target_accessible = max(2, round(num_tables * 0.23))
+    tables: list[Table] = []
+    index = 1
+    accessible_count = 0
+
+    for r_idx, count in enumerate(row_counts):
+        y = y_positions[r_idx]
+        for c_idx in range(count):
+            x = (
+                500
+                if count == 1
+                else round(90 + c_idx * (820 / (count - 1)))
+            )
+            table_id = f"T{index}"
+            warmth = _warmth_for(x, y)
+            draught = _draught_for(x, y)
+            is_aisle_col = c_idx in (0, 1, count - 1) or r_idx in (0, num_rows - 2)
+            accessible = is_aisle_col and accessible_count < target_accessible
+            if accessible:
+                accessible_count += 1
+            tables.append(
+                Table(
+                    table_id=table_id,
+                    label=f"Table {index}",
+                    x=x,
+                    y=y,
+                    max_slot_units=10,
+                    warmth_score=warmth,
+                    draught_risk=draught,
+                    wheelchair_accessible=accessible,
+                    max_wheelchairs=1 if accessible else 0,
+                    zone=_zone_for(table_id, x, y, warmth, draught),
+                )
+            )
+            index += 1
+    return tables
+
+
+def generate_custom_guests(
+    num_guests: int,
+    num_tables: int,
+    seed: int = DEFAULT_SEED,
+) -> list[Guest]:
+    """Generate a custom number of guests scaled to the requested hall size."""
+    if num_tables == NUM_TABLES and num_guests == NUM_GUESTS:
+        return generate_guests(seed)
+
+    rng = random.Random(seed + num_guests * 17 + num_tables * 31)
+
+    # Build family sizes summing to num_guests (each family 2..9 guests, or 1 if tiny)
+    if num_guests <= 4:
+        sizes = [num_guests]
+    else:
+        num_families = max(1, min(num_guests // 2, round(num_guests / 6.0)))
+        sizes = [min(4, num_guests // num_families)] * num_families
+        remaining = num_guests - sum(sizes)
+        while remaining > 0:
+            idx = rng.randrange(num_families)
+            if sizes[idx] < 9:
+                sizes[idx] += 1
+                remaining -= 1
+            elif all(s >= 9 for s in sizes):
+                sizes.append(min(9, remaining))
+                remaining -= sizes[-1]
+
+    guests: list[Guest] = []
+    family_members: list[list[int]] = []
+    guest_index = 0
+
+    for fam_idx, size in enumerate(sizes, start=1):
+        surname = SURNAMES[(fam_idx - 1) % len(SURNAMES)]
+        first_names = rng.sample(FIRST_NAMES, min(size, len(FIRST_NAMES)))
+        members: list[int] = []
+        for first_name in first_names:
+            guest_index += 1
+            members.append(len(guests))
+            guests.append(
+                Guest(
+                    guest_id=f"G{guest_index:03d}",
+                    name=f"{first_name} {surname}",
+                    family_id=f"FAM_{fam_idx:02d}",
+                    is_elderly=False,
+                    needs_wheelchair=False,
+                    prefers_warmth=False,
+                    seat_units=1,
+                    is_flexible=False,
+                    is_pinned=False,
+                    avoid_guest_ids=[],
+                    current_table_id=None,
+                )
+            )
+        family_members.append(members)
+
+    # Wheelchair guests (capped by accessible tables and available space)
+    max_accessible = max(2, round(num_tables * 0.23))
+    free_slots = max(0, num_tables * 10 - num_guests)
+    target_wc = min(
+        max_accessible,
+        free_slots,
+        max(1 if num_guests >= 15 else 0, round(num_guests * 0.015)),
+    )
+    wc_fams = [i for i, sz in enumerate(sizes) if sz <= 8]
+    rng.shuffle(wc_fams)
+    wc_indices: list[int] = []
+    for f_idx in wc_fams:
+        if len(wc_indices) >= target_wc:
+            break
+        wc_indices.append(rng.choice(family_members[f_idx]))
+    for idx in wc_indices:
+        guests[idx].needs_wheelchair = True
+        guests[idx].seat_units = 2
+
+    # Elderly (~9%)
+    target_elderly = min(num_guests, max(0, round(num_guests * 0.088)))
+    elderly_indices = set(wc_indices[: min(len(wc_indices), target_elderly)])
+    avail_elderly = [i for i in range(num_guests) if i not in elderly_indices]
+    if target_elderly > len(elderly_indices) and avail_elderly:
+        elderly_indices.update(
+            rng.sample(avail_elderly, min(len(avail_elderly), target_elderly - len(elderly_indices)))
+        )
+    for idx in elderly_indices:
+        guests[idx].is_elderly = True
+
+    # Feuding uncle pairs (0..3 pairs depending on hall size)
+    target_pairs = 0 if num_tables < 10 or num_guests < 30 else min(3, num_tables // 12)
+    cand_fams = [
+        i
+        for i, members in enumerate(family_members)
+        if all(not guests[m].needs_wheelchair and not guests[m].is_elderly for m in members)
+    ]
+    rng.shuffle(cand_fams)
+    uncle_indices: list[int] = []
+    for f_idx in cand_fams:
+        if len(uncle_indices) >= target_pairs * 2:
+            break
+        uncle_indices.append(rng.choice(family_members[f_idx]))
+    for pair in range(len(uncle_indices) // 2):
+        u = uncle_indices[pair * 2]
+        v = uncle_indices[pair * 2 + 1]
+        guests[u].name = f"Uncle {guests[u].name}"
+        guests[v].name = f"Uncle {guests[v].name}"
+        guests[u].avoid_guest_ids.append(guests[v].guest_id)
+        guests[v].avoid_guest_ids.append(guests[u].guest_id)
+
+    # Flexible (~22%)
+    uncle_set = set(uncle_indices)
+    flex_cands = [
+        i
+        for i in range(num_guests)
+        if not guests[i].is_elderly and not guests[i].needs_wheelchair and i not in uncle_set
+    ]
+    target_flex = min(len(flex_cands), round(num_guests * 0.22))
+    for idx in rng.sample(flex_cands, target_flex):
+        guests[idx].is_flexible = True
+
+    # Warm-preferring (~30%)
+    warm_cands = [
+        i for i in range(num_guests) if i not in elderly_indices and not guests[i].needs_wheelchair
+    ]
+    target_warm = round(num_guests * 0.30)
+    warm_indices = set(elderly_indices)
+    if target_warm > len(warm_indices) and warm_cands:
+        warm_indices.update(
+            rng.sample(warm_cands, min(len(warm_cands), target_warm - len(warm_indices)))
+        )
+    for idx in warm_indices:
+        guests[idx].prefers_warmth = True
+
+    for idx in elderly_indices:
+        honorific = rng.choice(ELDER_HONORIFICS)
+        guests[idx].name = f"{honorific} {guests[idx].name}"
+
+    return guests
+
+
 def generate_event(seed: int = DEFAULT_SEED) -> dict[str, Any]:
     """Return the canonical EventState dict (tables + 400 unseated guests)."""
     return {

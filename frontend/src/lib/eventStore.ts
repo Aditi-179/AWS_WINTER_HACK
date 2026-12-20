@@ -5,7 +5,6 @@ import type {
   OverrideOptions,
   SolveRequest,
   SolveResponse,
-  StructuredDelta,
   Table,
 } from "@/types/seating";
 
@@ -13,77 +12,42 @@ export const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
-const STORAGE_KEY = "baithak_v1_event_state";
-
-export function loadSavedEventState(): EventState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as EventState;
-    if (
-      !parsed ||
-      !Array.isArray(parsed.tables) ||
-      !Array.isArray(parsed.guests) ||
-      parsed.tables.length === 0
-    ) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-export function saveEventState(state: EventState): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // Ignore storage quota errors in V1 local cache
-  }
-}
-
-export function clearEventState(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(STORAGE_KEY);
-  } catch {
-    // Ignore
-  }
-}
-
-export async function fetchInitialEventState(): Promise<EventState> {
-  const res = await fetch(`${API_BASE_URL}/init`, {
-    method: "GET",
-    headers: { Accept: "application/json" },
-    cache: "no-store",
-  });
-  if (!res.ok) {
-    const detail = await res.text();
-    throw new Error(`Failed to load /init (${res.status}): ${detail}`);
-  }
-  const data = (await res.json()) as EventState;
-  saveEventState(data);
-  return data;
+export async function layout(
+  count: number,
+): Promise<Pick<EventState, "tables" | "venue">> {
+  const response = await fetch(
+    API_BASE_URL + "/init?layout_only=true&num_tables=" + count,
+    { signal: AbortSignal.timeout(15000) },
+  );
+  if (!response.ok)
+    throw Error("Could not load hall. Check the table count and retry.");
+  const { tables, venue } = await response.json();
+  return { tables, venue };
 }
 
 export async function solveSeatingPlan(
-  request: SolveRequest
+  request: SolveRequest,
 ): Promise<SolveResponse> {
+  const body = JSON.stringify(request, (key, value) =>
+    key === "seat_units" ||
+    (key === "relationships" && value && !Object.keys(value).length)
+      ? undefined
+      : value,
+  );
   const res = await fetch(`${API_BASE_URL}/seating/solve`, {
     method: "POST",
+    signal: AbortSignal.timeout(30000),
     headers: {
       "Content-Type": "application/json",
       Accept: "application/json",
     },
-    body: JSON.stringify(request),
+    body,
   });
 
   if (!res.ok) {
     let message = `Solver request failed (${res.status})`;
     try {
-      const errJson = (await res.json()) as { detail?: string };
+      const errJson = (await res.clone().json()) as { detail?: string };
       if (errJson?.detail) message = errJson.detail;
     } catch {
       const text = await res.text();
@@ -118,7 +82,7 @@ export async function solveSeatingPlan(
  */
 export function applyOverrideOptionsToTables(
   tables: Table[],
-  overrides?: OverrideOptions | null
+  overrides?: OverrideOptions | null,
 ): Table[] {
   if (!overrides) return tables;
   const convertSet = new Set(overrides.convert_tables_for_wheelchair ?? []);
@@ -133,7 +97,7 @@ export function applyOverrideOptionsToTables(
       } else {
         next.wheelchair_accessible = true;
         next.max_wheelchairs = Math.max(next.max_wheelchairs, 1);
-        next.max_slot_units = Math.max(4, next.max_slot_units - 2);
+        next.max_slot_units -= 2;
         next.zone = "wheelchair_aisle";
       }
     }
@@ -143,64 +107,18 @@ export function applyOverrideOptionsToTables(
       next.max_slot_units = Math.min(next.max_slot_units, 6);
       next.zone = "wheelchair_aisle";
     }
+    if (next.wheelchair_limit != null) {
+      next.wheelchair_limit = Math.min(next.wheelchair_limit, Math.floor(next.max_slot_units / 2));
+    }
     return next;
   });
-}
-
-/**
- * Resolves Hinglish uncle-conflict instructions (e.g.,
- * "Sharma Uncle aur Verma Uncle ko alag rakhna.") into `avoid_pairs`
- * so the local dev solver can enforce the new constraint deterministically.
- */
-export function resolveLocalConflictDelta(
-  rawMessage: string,
-  guests: Guest[]
-): StructuredDelta | null {
-  const lower = rawMessage.toLowerCase();
-  const isConflictIntent =
-    /\b(alag|apart|separate|door|conflict|avoid|mat bithana)\b/.test(lower);
-  if (!isConflictIntent) return null;
-
-  // Extract two surname/name tokens around "aur" / "and" / "vs"
-  const pairMatch = rawMessage.match(
-    /([A-Za-z]+)(?:\s+uncle|\s+ji)?\s+(?:aur|and|&|vs)\s+([A-Za-z]+)/i
-  );
-  if (!pairMatch) return null;
-
-  const firstQuery = pairMatch[1].toLowerCase();
-  const secondQuery = pairMatch[2].toLowerCase();
-
-  const pickGuest = (query: string, excludeId?: string): Guest | undefined => {
-    const matches = guests.filter(
-      (g) =>
-        g.guest_id !== excludeId && g.name.toLowerCase().includes(query)
-    );
-    if (matches.length === 0) return undefined;
-    // Prefer an "Uncle" or non-elderly adult if available
-    return (
-      matches.find((g) => g.name.toLowerCase().includes("uncle")) ||
-      matches.find((g) => !g.is_elderly && !g.needs_wheelchair) ||
-      matches[0]
-    );
-  };
-
-  const g1 = pickGuest(firstQuery);
-  const g2 = pickGuest(secondQuery, g1?.guest_id);
-  if (!g1 || !g2) return null;
-
-  return {
-    avoid_pairs: [[g1.guest_id, g2.guest_id]],
-  };
 }
 
 /**
  * Computes live scoreboard metrics directly from committed tables & guests
  * when no recent SolveResponse metrics are active (e.g. initial load / reset).
  */
-export function computeEventMetrics(
-  tables: Table[],
-  guests: Guest[]
-): Metrics {
+export function computeEventMetrics(tables: Table[], guests: Guest[]): Metrics {
   const tableById = new Map<string, Table>();
   for (const t of tables) tableById.set(t.table_id, t);
 
@@ -209,8 +127,6 @@ export function computeEventMetrics(
 
   const wcCounts = new Map<string, number>();
   let elderlyInDraught = 0;
-  let warmthScoreSum = 0;
-  let warmthEligible = 0;
 
   for (const g of guests) {
     if (!g.current_table_id) continue;
@@ -222,10 +138,6 @@ export function computeEventMetrics(
     }
     if (g.is_elderly && t.draught_risk > 0.35) {
       elderlyInDraught += 1;
-    }
-    if (g.prefers_warmth || g.is_elderly) {
-      warmthEligible += 1;
-      warmthScoreSum += Math.min(1, t.warmth_score / 8.5);
     }
   }
 
@@ -260,18 +172,8 @@ export function computeEventMetrics(
     }
   }
 
-  const warmthPct =
-    warmthEligible > 0 ? (warmthScoreSum / warmthEligible) * 100 : 100;
-  const penalty =
-    elderlyInDraught * 10 + uncleConflicts * 20 + wheelchairViolations * 20;
-  const happinessScore = Math.max(
-    0,
-    Math.min(100, Math.round(92 * 0.4 + warmthPct * 0.6 - penalty))
-  );
-
   return {
     total_guests: guests.length,
-    happiness_score: happinessScore,
     stability_percent: 100,
     moved_existing_count: 0,
     uncle_conflicts: uncleConflicts,
